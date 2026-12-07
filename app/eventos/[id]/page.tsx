@@ -20,6 +20,8 @@ type Evento = {
   titulo: string
   tipo: string
   data: string
+  hora_inicio?: string
+  hora_fim?: string
   instrutor: string
   codigo: string
   status: string
@@ -38,6 +40,13 @@ export default function EventoDetalhe() {
   const [scaneando, setScaneando] = useState(false)
   const [feedbackScan, setFeedbackScan] = useState('')
   const [filaOfflineContagem, setFilaOfflineContagem] = useState(0)
+
+  /* REABRIR EVENTO (alterar data e horário) */
+  const [reabrindo, setReabrindo] = useState(false)
+  const [novaData, setNovaData] = useState('')
+  const [novoInicio, setNovoInicio] = useState('')
+  const [novoFim, setNovoFim] = useState('')
+  const [salvandoHorario, setSalvandoHorario] = useState(false)
 
   /* FILTROS */
   const [filtroEmpresa, setFiltroEmpresa] = useState('')
@@ -88,6 +97,53 @@ export default function EventoDetalhe() {
 
     setPresencas(lista || [])
     setLoading(false)
+  }
+
+  /* REABRIR EVENTO: abre o formulário já preenchido com os valores atuais */
+  function abrirReabertura() {
+    if (!evento) return
+    setNovaData(evento.data || '')
+    setNovoInicio((evento.hora_inicio || '').slice(0, 5))
+    setNovoFim((evento.hora_fim || '').slice(0, 5))
+    setReabrindo(true)
+  }
+
+  async function salvarReabertura() {
+    if (!evento || salvandoHorario) return
+
+    if (!novaData || !novoInicio || !novoFim) {
+      alert('Informe a data, a hora de início e a hora de término.')
+      return
+    }
+
+    // Horas no formato HH:MM comparam corretamente como texto
+    if (novoFim <= novoInicio) {
+      alert('A hora de término precisa ser depois da hora de início.')
+      return
+    }
+
+    setSalvandoHorario(true)
+
+    // A permissão (admin, quem criou ou responsável do setor) é conferida
+    // pelo banco, que só altera data, horário e status.
+    const { error } = await supabase.rpc('reabrir_evento', {
+      p_evento_id: evento.id,
+      p_data: novaData,
+      p_hora_inicio: novoInicio,
+      p_hora_fim: novoFim,
+    })
+
+    setSalvandoHorario(false)
+
+    if (error) {
+      console.error('Erro ao reabrir evento:', error)
+      alert(error.message || 'Não foi possível alterar o evento.')
+      return
+    }
+
+    setReabrindo(false)
+    await carregar()
+    alert('✅ Data e horário do evento atualizados.')
   }
 
   /* VERIFICA O STATUS REAL DO EVENTO ANTES DE REGISTRAR PRESENÇA */
@@ -430,10 +486,75 @@ export default function EventoDetalhe() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Info titulo="📚 Tipo" valor={evento.tipo} />
                   <Info titulo="📅 Data" valor={evento.data} />
+                  <Info
+                    titulo="⏰ Horário"
+                    valor={`${(evento.hora_inicio || '').slice(0, 5)} às ${(evento.hora_fim || '').slice(0, 5)}`}
+                  />
                   <Info titulo="👨‍🏫 Instrutor" valor={evento.instrutor} />
                   <Info titulo="👥 Participantes" valor={presencasFiltradas.length} />
                   <Info titulo="📸 Selfie" valor={evento.exigir_selfie ? 'Obrigatória' : 'Opcional'} />
                 </div>
+
+                {/* REABRIR EVENTO */}
+                {!reabrindo ? (
+                  <button
+                    onClick={abrirReabertura}
+                    className="mt-4 bg-amber-600 px-4 py-3 rounded-2xl font-bold text-sm text-white w-full sm:w-auto"
+                  >
+                    🔓 Reabrir / alterar data e horário
+                  </button>
+                ) : (
+                  <div className="mt-4 bg-slate-800 border border-slate-700 rounded-2xl p-4 space-y-3">
+                    <p className="text-sm text-slate-300">
+                      Ajuste a data e o horário. O evento volta a aceitar presenças dentro do novo período.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <label className="text-xs text-slate-400">
+                        Data
+                        <input
+                          type="date"
+                          value={novaData}
+                          onChange={(e) => setNovaData(e.target.value)}
+                          className="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-white text-sm"
+                        />
+                      </label>
+                      <label className="text-xs text-slate-400">
+                        Início
+                        <input
+                          type="time"
+                          value={novoInicio}
+                          onChange={(e) => setNovoInicio(e.target.value)}
+                          className="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-white text-sm"
+                        />
+                      </label>
+                      <label className="text-xs text-slate-400">
+                        Término
+                        <input
+                          type="time"
+                          value={novoFim}
+                          onChange={(e) => setNovoFim(e.target.value)}
+                          className="mt-1 w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-white text-sm"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <button
+                        onClick={salvarReabertura}
+                        disabled={salvandoHorario}
+                        className="bg-green-600 disabled:opacity-60 px-4 py-3 rounded-2xl font-bold text-sm text-white"
+                      >
+                        {salvandoHorario ? 'Salvando...' : 'Salvar'}
+                      </button>
+                      <button
+                        onClick={() => setReabrindo(false)}
+                        disabled={salvandoHorario}
+                        className="bg-slate-700 px-4 py-3 rounded-2xl font-bold text-sm text-white"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* MODO SCANNER */}
