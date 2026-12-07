@@ -304,7 +304,16 @@ export default function RegistrarPresenca() {
               console.error('Erro ao inserir presença:', error)
               setSalvando(false)
               setMensagem('')
-              alert('Erro ao registrar presença')
+
+              // 23505 = o banco recusou por já existir presença dessa
+              // pessoa neste evento
+              if (error.code === '23505') {
+                alert(
+                  `A presença de ${nomeParaSalvar} já estava registrada neste evento.`
+                )
+              } else {
+                alert('Erro ao registrar presença')
+              }
               return
             }
 

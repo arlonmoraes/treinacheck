@@ -253,6 +253,17 @@ export default function EventoDetalhe() {
       }
 
       const { error } = await supabase.from('presencas').insert([novaPresenca])
+
+      // 23505 = o banco recusou por já existir presença dessa pessoa neste
+      // evento (ex.: registrada por outro aparelho ou pelo check-in público)
+      if (error?.code === '23505') {
+        emitirBip('aviso')
+        setFeedbackScan(`⚠️ ${nomeLimpo} já foi registrado!`)
+        carregar()
+        setTimeout(() => { setScaneando(false); setFeedbackScan(''); }, 2000)
+        return
+      }
+
       if (error) throw error
 
       emitirBip('sucesso')
