@@ -42,32 +42,16 @@ export default function Relatorios() {
 
     if (!user) return
 
-    // 2. BUSCA O PERFIL/ROLE DO USUÁRIO
-    const { data: perfil, error: erroPerfil } = await supabase
-      .from('perfis')
-      .select('role')
-      .eq('id', user.id)
-      .single()
-
-    if (erroPerfil) {
-      console.log('Erro ao buscar perfil:', erroPerfil)
-    }
-
-    const role = perfil?.role || 'user' // Se não achar, assume que é usuário comum
-
-    // 3. MONTA A BUSCA BASE (Traz tudo ordenado)
-    let query = supabase
+    // 2. BUSCA OS EVENTOS
+    // Quem enxerga o quê é decidido pelo banco (mesma regra da tela
+    // Eventos): admin vê tudo; os demais veem os eventos do próprio setor,
+    // os que criaram e os tipos liberados para o setor (EHS, RH e
+    // Garantia da Qualidade). Antes esta tela mostrava só os eventos
+    // criados pela própria pessoa.
+    const { data, error } = await supabase
       .from('eventos')
       .select('*')
       .order('data', { ascending: false })
-
-    // 4. APLICA O FILTRO SE NÃO FOR GESTOR
-    if (role !== 'admin') {
-      query = query.eq('usuario_id', user.id)
-    }
-
-    // 5. EXECUTA A BUSCA DEFINITIVA
-    const { data, error } = await query
 
     if (error) {
       console.log(error)
