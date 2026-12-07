@@ -84,7 +84,7 @@ export default function Eventos() {
 
       if (setor === 'EHS') {
         tiposGlobaisPermitidos = ['DDS', 'Integração', 'Ginástica Laboral']
-      } else if (setor === 'QUALIDADE') {
+      } else if (setor === 'GARANTIA DA QUALIDADE') {
         tiposGlobaisPermitidos = ['DDQ', 'Gestão de Mudança']
       } else if (setor === 'RH') {
         tiposGlobaisPermitidos = ['Treinamento', 'Integração']
@@ -94,8 +94,9 @@ export default function Eventos() {
       if (tiposGlobaisPermitidos.length > 0) {
         // Traz eventos que sejam do setor dele OU cujos tipos pertençam à lista global permitida
         // No Supabase, fazemos uma query combinada (Setor Igual OU Tipo In List)
-        const tiposStr = tiposGlobaisPermitidos.join(',')
-        query = query.or(`setor.eq.${setor},tipo.in.(${tiposStr})`)
+        // Aspas: nomes com espaço (ex.: "Gestão de Mudança") precisam delas
+        const tiposStr = tiposGlobaisPermitidos.map((t) => `"${t}"`).join(',')
+        query = query.or(`setor.eq."${setor}",tipo.in.(${tiposStr})`)
       } else if (setor) {
         // Demais setores (ex: TI): veem estritamente apenas o que é do seu setor
         query = query.eq('setor', setor)

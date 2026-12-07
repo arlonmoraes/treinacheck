@@ -101,15 +101,12 @@ export default function NovoEvento() {
     }
 
     // 🔥 BUSCA O ÚLTIMO EVENTO DESTE TIPO NO SISTEMA INTEIRO (Global)
+    // A busca é feita por uma função do banco porque a leitura de eventos
+    // é limitada por setor e o código precisa considerar todos os setores.
     const {
-      data: ultimosEventos,
+      data: ultimoCodigo,
       error: erroBusca,
-    } = await supabase
-      .from('eventos')
-      .select('codigo_evento')
-      .eq('tipo', tipo)
-      .order('created_at', { ascending: false })
-      .limit(1)
+    } = await supabase.rpc('ultimo_codigo_evento', { p_tipo: tipo })
 
     if (erroBusca) {
       console.log(erroBusca)
@@ -120,8 +117,8 @@ export default function NovoEvento() {
 
     let proximoNumero = 1
 
-    if (ultimosEventos && ultimosEventos.length > 0 && ultimosEventos[0].codigo_evento) {
-      const partes = ultimosEventos[0].codigo_evento.split('-')
+    if (typeof ultimoCodigo === 'string' && ultimoCodigo) {
+      const partes = ultimoCodigo.split('-')
       const ultimoNumero = parseInt(partes[1])
       
       if (!isNaN(ultimoNumero)) {
