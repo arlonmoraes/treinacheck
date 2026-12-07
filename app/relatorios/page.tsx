@@ -29,6 +29,7 @@ export default function Relatorios() {
   const [eventos, setEventos] = useState<Evento[]>([])
   const [eventosSelecionados, setEventosSelecionados] = useState<string[]>([])
   const [presencas, setPresencas] = useState<any[]>([])
+  const [ausencias, setAusencias] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [filtroTipo, setFiltroTipo] = useState('')
 
@@ -79,6 +80,7 @@ export default function Relatorios() {
     async function buscarPresencas() {
       if (eventosSelecionados.length === 0) {
         setPresencas([])
+        setAusencias([])
         return
       }
 
@@ -104,6 +106,29 @@ export default function Relatorios() {
       }
 
       setPresencas(todas)
+
+      // Ausências justificadas dos mesmos eventos
+      const todasAusencias: any[] = []
+
+      for (const ids of emBlocos(eventosSelecionados, 100)) {
+        const { data, error } = await buscarTodos((de, ate) =>
+          supabase
+            .from('ausencias_justificadas')
+            .select('*')
+            .in('evento_id', ids)
+            .order('id')
+            .range(de, ate)
+        )
+
+        if (error) {
+          console.log(error)
+          break
+        }
+
+        todasAusencias.push(...(data || []))
+      }
+
+      setAusencias(todasAusencias)
     }
 
     buscarPresencas()
@@ -131,6 +156,8 @@ export default function Relatorios() {
         'Evento',
         'Instrutor', // Cabeçalho adicionado
         'Data/Hora',
+        'Situação',
+        'Motivo da ausência',
       ],
 
       ...presencas.map((p) => {
@@ -148,6 +175,26 @@ export default function Relatorios() {
           nomeEvento,
           instrutorEvento, // Inserido na linha
           p.data_hora ? formatarDataHora(p.data_hora) : '',
+          'Presente',
+          '',
+        ]
+      }),
+
+      // Ausências justificadas entram depois das presenças
+      ...ausencias.map((a) => {
+        const eventoReferente = eventos.find(e => e.id === a.evento_id)
+
+        return [
+          eventoReferente ? eventoReferente.codigo_evento : '',
+          a.nome || '',
+          a.matricula || '',
+          a.setor || '',
+          a.empresa || '',
+          eventoReferente ? eventoReferente.titulo : 'Desconhecido',
+          eventoReferente?.instrutor || 'Não informado',
+          '',
+          'Ausência justificada',
+          [a.motivo, a.observacao].filter(Boolean).join(' - '),
         ]
       }),
     ]
@@ -219,6 +266,35 @@ export default function Relatorios() {
       styles: { fontSize: 8 },
       headStyles: { fillColor: [37, 99, 235] },
     })
+
+    // Ausências justificadas, em tabela separada das presenças
+    if (ausencias.length > 0) {
+      const fimDaTabela =
+        (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 40
+
+      doc.setFontSize(12)
+      doc.text(`Ausências justificadas (${ausencias.length})`, 14, fimDaTabela + 12)
+
+      autoTable(doc, {
+        startY: fimDaTabela + 16,
+        head: [['Código', 'Nome', 'Matrícula', 'Setor', 'Empresa', 'Evento', 'Motivo']],
+        body: ausencias.map((a) => {
+          const eventoReferente = eventos.find(e => e.id === a.evento_id)
+
+          return [
+            eventoReferente ? eventoReferente.codigo_evento : '',
+            a.nome || '',
+            a.matricula || '',
+            a.setor || '',
+            a.empresa || '',
+            eventoReferente ? eventoReferente.titulo : 'Desconhecido',
+            [a.motivo, a.observacao].filter(Boolean).join(' - '),
+          ]
+        }),
+        styles: { fontSize: 8 },
+        headStyles: { fillColor: [217, 119, 6] },
+      })
+    }
 
     doc.save('relatorio-presencas.pdf')
   }

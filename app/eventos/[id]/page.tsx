@@ -9,6 +9,9 @@ import { useParams } from 'next/navigation'
 import { QRCodeSVG } from 'qrcode.react'
 import jsPDF from 'jspdf'
 import { Scanner } from '@yudiel/react-qr-scanner'
+import AusenciasJustificadas, {
+  type Ausencia,
+} from '@/app/components/AusenciasJustificadas'
 
 import {
   formatarDataHora,
@@ -40,6 +43,9 @@ export default function EventoDetalhe() {
   const [scaneando, setScaneando] = useState(false)
   const [feedbackScan, setFeedbackScan] = useState('')
   const [filaOfflineContagem, setFilaOfflineContagem] = useState(0)
+
+  /* AUSÊNCIAS JUSTIFICADAS (usadas nas exportações) */
+  const [ausencias, setAusencias] = useState<Ausencia[]>([])
 
   /* REABRIR EVENTO (alterar data e horário) */
   const [reabrindo, setReabrindo] = useState(false)
@@ -376,6 +382,20 @@ export default function EventoDetalhe() {
         csvContent += linha.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';') + '\n';
       });
 
+      // Ausências justificadas, em bloco separado das presenças
+      if (ausencias.length > 0) {
+        csvContent += `\nAUSÊNCIAS JUSTIFICADAS:;${ausencias.length}\n`;
+        csvContent += ['Nome', 'Matrícula', 'Setor', 'Empresa', 'Motivo', 'Observação'].join(';') + '\n';
+
+        ausencias.forEach((a) => {
+          const linha = [
+            a.nome || '', a.matricula || 'N/A', a.setor || '', a.empresa || '',
+            a.motivo || '', a.observacao || '',
+          ];
+          csvContent += linha.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';') + '\n';
+        });
+      }
+
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
@@ -426,6 +446,28 @@ export default function EventoDetalhe() {
         theme: 'grid',
         headStyles: { fillColor: [37, 99, 235] }
       })
+
+      // Ausências justificadas, em tabela separada das presenças
+      if (ausencias.length > 0) {
+        const fimDaTabela =
+          (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? espacamentoY
+
+        doc.setFont('Helvetica', 'bold')
+        doc.setFontSize(12)
+        doc.setTextColor(33, 43, 54)
+        doc.text(`Ausências justificadas (${ausencias.length})`, 14, fimDaTabela + 12)
+
+        autoTable(doc, {
+          startY: fimDaTabela + 16,
+          head: [['Nome', 'Matrícula', 'Setor', 'Empresa', 'Motivo', 'Observação']],
+          body: ausencias.map((a) => [
+            a.nome || '', a.matricula || 'N/A', a.setor || '', a.empresa || '',
+            a.motivo || '', a.observacao || '',
+          ]),
+          theme: 'grid',
+          headStyles: { fillColor: [217, 119, 6] }
+        })
+      }
 
       doc.save(`relatorio-${evento.titulo.replace(/\s+/g, '_')}.pdf`)
     } catch (err) {
@@ -610,6 +652,13 @@ export default function EventoDetalhe() {
               </div>
             </div>
           </div>
+
+          {/* AUSÊNCIAS JUSTIFICADAS */}
+          <AusenciasJustificadas
+            eventoId={evento.id}
+            presencas={presencas}
+            onChange={setAusencias}
+          />
 
           {/* FILTROS E LISTA DE PRESENÇA */}
           <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl">
