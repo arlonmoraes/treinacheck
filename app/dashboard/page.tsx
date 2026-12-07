@@ -70,11 +70,14 @@ export default function Dashboard() {
 
     if (!user) return
 
-    /* 2. EVENTOS (Filtrando pelo usuário logado) */
+    /* 2. EVENTOS */
+    // Quem enxerga o quê é decidido pelo banco (mesma regra das telas
+    // Eventos e Relatórios): admin vê tudo; os demais veem os eventos do
+    // próprio setor, os que criaram e os tipos liberados para o setor.
+    // Antes o dashboard contava só os eventos criados pela própria pessoa.
     const { data: eventos } = await supabase
       .from('eventos')
       .select('*')
-      .eq('usuario_id', user.id) // <-- O FILTRO DE PRIVACIDADE AQUI
 
     setTotalEventos(eventos?.length || 0)
 
