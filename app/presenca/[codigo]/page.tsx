@@ -205,13 +205,10 @@ export default function RegistrarPresenca() {
         nomeParaSalvar = correspondentes[0].nome
       }
 
-      setMensagem('Validando localização...')
-
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
+      // Conclui o registro. "pos" é a localização do aparelho, ou null
+      // quando o evento não exige local.
+      const concluirRegistro = async (pos: GeolocationPosition | null) => {
           try {
-            const latitudeUsuario = pos.coords.latitude
-            const longitudeUsuario = pos.coords.longitude
 
             // O evento pode ter sido fechado enquanto o GPS era consultado.
             const eventoAntesDoUpload = await buscarEventoAtual()
@@ -229,9 +226,17 @@ export default function RegistrarPresenca() {
               eventoAntesDoUpload.latitude != null &&
               eventoAntesDoUpload.longitude != null
             ) {
+              // O local foi cadastrado no evento depois que a tela abriu
+              if (!pos) {
+                setSalvando(false)
+                setMensagem('')
+                alert('Este evento exige localização. Tente registrar novamente.')
+                return
+              }
+
               const distancia = calcularDistancia(
-                latitudeUsuario,
-                longitudeUsuario,
+                pos.coords.latitude,
+                pos.coords.longitude,
                 eventoAntesDoUpload.latitude,
                 eventoAntesDoUpload.longitude
               )
@@ -329,13 +334,26 @@ export default function RegistrarPresenca() {
             setMensagem('')
             alert('Não foi possível validar o evento e registrar a presença. Tente novamente.')
           }
-        },
-        () => {
-          setSalvando(false)
-          setMensagem('')
-          alert('Permita acesso à localização')
-        }
-      )
+      }
+
+      // Só pede a localização do aparelho se o evento tiver local cadastrado
+      const exigeLocal =
+        eventoAtual.latitude != null && eventoAtual.longitude != null
+
+      if (!exigeLocal) {
+        await concluirRegistro(null)
+        return
+      }
+
+      setMensagem('Validando localização...')
+
+      navigator.geolocation.getCurrentPosition(concluirRegistro, () => {
+        setSalvando(false)
+        setMensagem('')
+        alert(
+          'Este evento exige localização. Permita o acesso à localização e tente novamente.'
+        )
+      })
     } catch (erro) {
       console.error('Erro ao validar evento:', erro)
       setSalvando(false)
