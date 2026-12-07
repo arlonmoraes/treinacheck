@@ -5,6 +5,7 @@ import Protegido from '@/app/components/Protegido'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
 import { buscarTodos, emBlocos } from '@/app/lib/paginacao'
+import { assinarSelfies } from '@/app/lib/selfies'
 
 import {
   BarChart,
@@ -136,7 +137,8 @@ export default function Dashboard() {
     setTotalPresencas(presencas.length)
 
     /* ÚLTIMAS PRESENÇAS */
-    setUltimasPresencas(presencas.slice(0, 8))
+    // As selfies são privadas: gera links temporários só para as 8 exibidas
+    setUltimasPresencas(await assinarSelfies(presencas.slice(0, 8)))
 
     /* PRESENÇAS HOJE */
     const hoje = new Date().toISOString().split('T')[0]
@@ -262,9 +264,9 @@ export default function Dashboard() {
                   "
                 >
                   <div className="flex items-center gap-4">
-                    {p.foto_url ? (
+                    {p.foto_assinada ? (
                       <img
-                        src={p.foto_url}
+                        src={p.foto_assinada}
                         alt="selfie"
                         className="
                           w-14

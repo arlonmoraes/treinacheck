@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
+import { enviarSelfie } from '@/app/lib/selfies'
 import { useParams } from 'next/navigation'
 
 function calcularDistancia(
@@ -248,13 +249,14 @@ export default function RegistrarPresenca() {
             if (foto) {
               setMensagem('Enviando selfie...')
 
-              const nomeArquivo = `${Date.now()}-${foto.name}`
+              // Comprime, envia e guarda só o caminho do arquivo
+              // (a selfie não fica mais em link público)
+              const { caminho, erro: erroUpload } = await enviarSelfie(
+                eventoAntesDoUpload.id,
+                foto
+              )
 
-              const { error: erroUpload } = await supabase.storage
-                .from('selfies')
-                .upload(nomeArquivo, foto)
-
-              if (erroUpload) {
+              if (erroUpload || !caminho) {
                 console.error(erroUpload)
                 setSalvando(false)
                 setMensagem('')
@@ -262,11 +264,7 @@ export default function RegistrarPresenca() {
                 return
               }
 
-              const {
-                data: { publicUrl },
-              } = supabase.storage.from('selfies').getPublicUrl(nomeArquivo)
-
-              fotoUrl = publicUrl
+              fotoUrl = caminho
             }
 
             setMensagem('Confirmando status e registrando presença...')
