@@ -65,37 +65,39 @@ export default function RegistrarPresenca() {
   }, [codigo])
 
   async function buscarEvento() {
-    const { data, error } = await supabase
-      .from('eventos')
-      .select('*')
-      .eq('codigo', String(codigo).trim())
-      .single()
+    // Função do banco que devolve só o evento deste código
+    // (a página pública não lê mais a tabela de eventos inteira)
+    const { data, error } = await supabase.rpc('buscar_evento_checkin', {
+      p_codigo: String(codigo).trim(),
+    })
 
-    if (error) {
-      console.log(error)
+    const encontrado = (data as Evento[] | null)?.[0]
+
+    if (error || !encontrado) {
+      if (error) console.log(error)
       setNaoEncontrado(true)
       return
     }
 
-    setEvento(data)
+    setEvento(encontrado)
   }
 
   async function buscarEventoAtual(): Promise<Evento | null> {
-    if (!evento?.id || !navigator.onLine) return null
+    if (!evento?.codigo || !navigator.onLine) return null
 
-    const { data, error } = await supabase
-      .from('eventos')
-      .select('*')
-      .eq('id', evento.id)
-      .single()
+    const { data, error } = await supabase.rpc('buscar_evento_checkin', {
+      p_codigo: evento.codigo,
+    })
 
-    if (error || !data) {
+    const atual = (data as Evento[] | null)?.[0]
+
+    if (error || !atual) {
       console.error('Não foi possível consultar o evento atualizado:', error)
       return null
     }
 
-    setEvento(data as Evento)
-    return data as Evento
+    setEvento(atual)
+    return atual
   }
 
   function eventoEstaNoPeriodo(ev: Evento): boolean {
@@ -154,14 +156,13 @@ export default function RegistrarPresenca() {
       setMensagem('Verificando funcionário...')
 
       const nomeDigitado = nome.trim()
-      const palavras = nomeDigitado.split(/\s+/)
-      let query = supabase.from('funcionarios').select('*')
 
-      palavras.forEach((palavra) => {
-        query = query.ilike('nome', `%${palavra}%`)
-      })
-
-      const { data: correspondentes, error: erroFuncionarios } = await query
+      // Função do banco: devolve só quem bate com o nome digitado
+      // (a página pública não lê mais a tabela de funcionários inteira)
+      const { data: correspondentes, error: erroFuncionarios } =
+        await supabase.rpc('buscar_funcionarios_checkin', {
+          p_nome: nomeDigitado,
+        })
 
       if (erroFuncionarios) {
         console.error('Erro ao consultar funcionário:', erroFuncionarios)
