@@ -4,6 +4,7 @@ import LayoutAdmin from '@/app/components/LayoutAdmin'
 import Protegido from '@/app/components/Protegido'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
+import { buscarTodos, emBlocos } from '@/app/lib/paginacao'
 
 import {
   BarChart,
@@ -111,13 +112,25 @@ export default function Dashboard() {
 
     /* 3. PRESENÇAS (Apenas dos eventos deste usuário) */
     if (idsEventosDoUsuario.length > 0) {
-      const { data: presencasEncontradas } = await supabase
-        .from('presencas')
-        .select('*')
-        .in('evento_id', idsEventosDoUsuario) // <-- FILTRO DE PRIVACIDADE NAS PRESENÇAS
-        .order('data_hora', { ascending: false })
+      // Busca em blocos e páginas: o Supabase corta em 1.000 linhas por consulta
+      for (const ids of emBlocos(idsEventosDoUsuario, 100)) {
+        const { data: presencasEncontradas } = await buscarTodos((de, ate) =>
+          supabase
+            .from('presencas')
+            .select('*')
+            .in('evento_id', ids) // <-- FILTRO DE PRIVACIDADE NAS PRESENÇAS
+            .order('data_hora', { ascending: false })
+            .order('id')
+            .range(de, ate)
+        )
 
-      presencas = presencasEncontradas || []
+        presencas.push(...(presencasEncontradas || []))
+      }
+
+      // Mantém a ordem "mais recentes primeiro" depois de juntar os blocos
+      presencas.sort((a, b) =>
+        String(b.data_hora || '').localeCompare(String(a.data_hora || ''))
+      )
     }
 
     setTotalPresencas(presencas.length)

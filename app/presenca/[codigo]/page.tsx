@@ -47,6 +47,7 @@ export default function RegistrarPresenca() {
   const codigo = params?.codigo?.toString()
 
   const [evento, setEvento] = useState<Evento | null>(null)
+  const [naoEncontrado, setNaoEncontrado] = useState(false)
   const [nome, setNome] = useState('')
   const [setor, setSetor] = useState('')
   const [empresa, setEmpresa] = useState('')
@@ -72,7 +73,7 @@ export default function RegistrarPresenca() {
 
     if (error) {
       console.log(error)
-      alert('Evento não encontrado')
+      setNaoEncontrado(true)
       return
     }
 
@@ -338,6 +339,21 @@ export default function RegistrarPresenca() {
       setMensagem('')
       alert('Não foi possível confirmar o status do evento. A presença não foi registrada.')
     }
+  }
+
+  if (naoEncontrado) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-5">
+        <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-[32px] shadow-2xl p-8 text-center">
+          <div className="text-5xl mb-4">🔎</div>
+          <h1 className="text-2xl font-bold">Evento não encontrado</h1>
+          <p className="text-slate-400 mt-3">
+            Este link ou QR Code não corresponde a nenhum evento. Confira com
+            o responsável e escaneie novamente.
+          </p>
+        </div>
+      </div>
+    )
   }
 
   if (!evento) {

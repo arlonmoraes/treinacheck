@@ -4,6 +4,7 @@ import LayoutAdmin from '@/app/components/LayoutAdmin'
 import Protegido from '@/app/components/Protegido'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
+import { buscarTodos } from '@/app/lib/paginacao'
 import { useParams } from 'next/navigation'
 import { QRCodeSVG } from 'qrcode.react'
 import jsPDF from 'jspdf'
@@ -74,11 +75,16 @@ export default function EventoDetalhe() {
 
     setEvento(data)
 
-    const { data: lista } = await supabase
-      .from('presencas')
-      .select('*')
-      .eq('evento_id', data.id)
-      .order('data_hora', { ascending: false })
+    // Busca paginada: o Supabase corta em 1.000 linhas por consulta
+    const { data: lista } = await buscarTodos((de, ate) =>
+      supabase
+        .from('presencas')
+        .select('*')
+        .eq('evento_id', data.id)
+        .order('data_hora', { ascending: false })
+        .order('id')
+        .range(de, ate)
+    )
 
     setPresencas(lista || [])
     setLoading(false)
@@ -255,7 +261,18 @@ export default function EventoDetalhe() {
 
     } catch (err) {
       emitirBip('erro')
-      setFeedbackScan(`❌ Erro: QR Code inválido ou incorreto.`)
+
+      // Diferencia QR Code ruim de falha ao gravar no banco
+      const qrInvalido =
+        err instanceof SyntaxError ||
+        (err instanceof Error && err.message === 'Nome inválido no QR Code')
+
+      if (qrInvalido) {
+        setFeedbackScan(`❌ Erro: QR Code inválido ou incorreto.`)
+      } else {
+        console.error('Erro ao registrar presença pelo scanner:', err)
+        setFeedbackScan('❌ Não foi possível registrar. Tente novamente.')
+      }
     }
 
     setTimeout(() => {
@@ -355,8 +372,22 @@ export default function EventoDetalhe() {
     alert('Link copiado!')
   }
 
-  if (loading) return <div className="p-5 text-white">Carregando...</div>
-  if (!evento) return <div className="p-5 text-white">Evento não encontrado</div>
+  // Dentro do Protegido: quem não está logado é levado para o login
+  if (loading) {
+    return (
+      <Protegido>
+        <div className="p-5 text-white">Carregando...</div>
+      </Protegido>
+    )
+  }
+
+  if (!evento) {
+    return (
+      <Protegido>
+        <div className="p-5 text-white">Evento não encontrado</div>
+      </Protegido>
+    )
+  }
 
   const linkPresenca = `https://treinacheck.vercel.app/presenca/${evento.codigo}`
 

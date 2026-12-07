@@ -4,6 +4,7 @@ import LayoutAdmin from '@/app/components/LayoutAdmin'
 import Protegido from '@/app/components/Protegido'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
+import { buscarTodos, emBlocos } from '@/app/lib/paginacao'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { formatarDataHora } from '@/app/lib/data'
@@ -97,17 +98,28 @@ export default function Relatorios() {
         return
       }
 
-      const { data, error } = await supabase
-        .from('presencas')
-        .select('*')
-        .in('evento_id', eventosSelecionados)
+      // Busca em blocos e páginas: o Supabase corta em 1.000 linhas por consulta
+      const todas: any[] = []
 
-      if (error) {
-        console.log(error)
-        return
+      for (const ids of emBlocos(eventosSelecionados, 100)) {
+        const { data, error } = await buscarTodos((de, ate) =>
+          supabase
+            .from('presencas')
+            .select('*')
+            .in('evento_id', ids)
+            .order('id')
+            .range(de, ate)
+        )
+
+        if (error) {
+          console.log(error)
+          return
+        }
+
+        todas.push(...(data || []))
       }
 
-      setPresencas(data || [])
+      setPresencas(todas)
     }
 
     buscarPresencas()
@@ -228,7 +240,12 @@ export default function Relatorios() {
   }
 
   if (loading) {
-    return <div className="p-10 text-white">Carregando...</div>
+    // Dentro do Protegido: quem não está logado é levado para o login
+    return (
+      <Protegido>
+        <div className="p-10 text-white">Carregando...</div>
+      </Protegido>
+    )
   }
 
   return (

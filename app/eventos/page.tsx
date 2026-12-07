@@ -70,9 +70,6 @@ export default function Eventos() {
     setUserRole(role)
     setUserSetor(setor)
 
-    console.log("🔍 [DEBUG] Role tratada:", role)
-    console.log("🔍 [DEBUG] Setor tratado:", setor)
-
     let query = supabase
       .from('eventos')
       .select('*')
