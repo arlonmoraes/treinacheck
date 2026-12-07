@@ -131,7 +131,9 @@ export default function NovoEvento() {
     const codigo = crypto.randomUUID()
 
     // INSERT COM O ID DO USUÁRIO E O SETOR
-    const { error } = await supabase
+    // O número definitivo é dado pelo banco (evita código repetido quando
+    // dois eventos são criados ao mesmo tempo); por isso lemos de volta.
+    const { data: criado, error } = await supabase
       .from('eventos')
       .insert([
         {
@@ -149,6 +151,8 @@ export default function NovoEvento() {
           exigir_selfie: exigirSelfie,
         },
       ])
+      .select('codigo_evento')
+      .single()
 
     setSalvando(false)
 
@@ -158,7 +162,9 @@ export default function NovoEvento() {
       return
     }
 
-    alert(`Evento criado com sucesso para o setor ${userSetor}: ${codigoEvento}`)
+    alert(
+      `Evento criado com sucesso para o setor ${userSetor}: ${criado?.codigo_evento || codigoEvento}`
+    )
     router.push('/eventos')
   }
 
