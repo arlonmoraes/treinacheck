@@ -281,12 +281,8 @@ export default function RegistrarPresenca() {
               return
             }
 
-            const agoraBrasil = new Date(
-              new Date().toLocaleString('en-US', {
-                timeZone: 'America/Sao_Paulo',
-              })
-            )
-
+            // A hora da presença é carimbada pelo banco, não pelo relógio
+            // do aparelho.
             const { error } = await supabase.from('presencas').insert([
               {
                 evento_id: eventoFinal.id,
@@ -296,7 +292,6 @@ export default function RegistrarPresenca() {
                 setor: setor.trim(),
                 empresa: empresa === 'Outros' ? empresaOutra.trim() : empresa,
                 foto_url: fotoUrl || null,
-                data_hora: agoraBrasil.toISOString(),
               },
             ])
 

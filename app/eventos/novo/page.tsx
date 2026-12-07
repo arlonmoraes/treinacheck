@@ -90,6 +90,12 @@ export default function NovoEvento() {
       return
     }
 
+    // Horas no formato HH:MM comparam corretamente como texto
+    if (horaFim <= horaInicio) {
+      alert('A hora de término precisa ser depois da hora de início.')
+      return
+    }
+
     setSalvando(true)
 
     const { data: { user } } = await supabase.auth.getUser()

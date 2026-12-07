@@ -6,6 +6,11 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
 import { buscarTodos, emBlocos } from '@/app/lib/paginacao'
 import { assinarSelfies } from '@/app/lib/selfies'
+import {
+  dataEmSaoPaulo,
+  diaDaSemanaEmSaoPaulo,
+  formatarHora,
+} from '@/app/lib/data'
 
 import {
   BarChart,
@@ -141,8 +146,12 @@ export default function Dashboard() {
     setUltimasPresencas(await assinarSelfies(presencas.slice(0, 8)))
 
     /* PRESENÇAS HOJE */
-    const hoje = new Date().toISOString().split('T')[0]
-    const hojeFiltrado = presencas.filter((p) => p.data_hora.startsWith(hoje))
+    // "Hoje" no horário de Brasília (antes comparava a data em UTC, que
+    // vira o dia às 21h)
+    const hoje = dataEmSaoPaulo()
+    const hojeFiltrado = presencas.filter(
+      (p) => p.data_hora && dataEmSaoPaulo(p.data_hora) === hoje
+    )
 
     setPresencasHoje(hojeFiltrado.length)
 
@@ -155,8 +164,7 @@ export default function Dashboard() {
     })
 
     presencas.forEach((p) => {
-      const data = new Date(p.data_hora)
-      const dia = diasSemana[data.getDay()]
+      const dia = diasSemana[diaDaSemanaEmSaoPaulo(p.data_hora)]
       mapa[dia]++
     })
 
@@ -300,7 +308,7 @@ export default function Dashboard() {
                   <div className="text-right">
                     <p className="text-green-400 font-bold">CHECK-IN</p>
                     <p className="text-slate-400 text-sm">
-                      {new Date(p.data_hora).toLocaleTimeString()}
+                      {formatarHora(p.data_hora)}
                     </p>
                   </div>
                 </div>

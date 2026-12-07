@@ -238,7 +238,7 @@ export default function EventoDetalhe() {
         setor: dados.setor ? String(dados.setor).trim() : 'Terceiro',
         empresa: empresaLimpa,
         centro_custo: dados.centro_custo ? String(dados.centro_custo).trim() : '',
-        data_hora: new Date().toISOString(),
+        // a hora é carimbada pelo banco, não pelo relógio do aparelho
         foto_url: null,
       }
 
@@ -315,7 +315,7 @@ export default function EventoDetalhe() {
       presencasFiltradas.forEach((p) => {
         const linha = [
           p.nome || '', p.matricula || 'N/A', p.setor || '', p.centro_custo || '', p.empresa || '',
-          p.data_hora ? new Date(p.data_hora).toLocaleString() : '',
+          p.data_hora ? formatarDataHora(p.data_hora) : '',
         ];
         csvContent += linha.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';') + '\n';
       });
@@ -365,7 +365,7 @@ export default function EventoDetalhe() {
         head: [['Nome', 'Matrícula', 'Setor', 'Empresa', 'Hora']],
         body: presencasFiltradas.map((p) => [
           p.nome || '', p.matricula || 'N/A', p.setor || '', p.empresa || '',
-          p.data_hora ? new Date(p.data_hora).toLocaleTimeString() : '',
+          p.data_hora ? formatarHora(p.data_hora) : '',
         ]),
         theme: 'grid',
         headStyles: { fillColor: [37, 99, 235] }
