@@ -378,11 +378,11 @@ export default function Relatorios() {
             <table className="w-full text-left text-white">
               <thead>
                 <tr className="text-slate-400 border-b border-slate-800">
-                  <th>✔</th>
-                  <th>Código</th>
-                  <th>Evento</th>
-                  <th>Tipo</th>
-                  <th>Instrutor</th>
+                  <th className="pr-3">✔</th>
+                  <th className="pr-4 whitespace-nowrap">Código</th>
+                  <th className="pr-4">Evento</th>
+                  <th className="pr-4">Tipo</th>
+                  <th className="pr-4">Instrutor</th>
                   <th>Data</th>
                 </tr>
               </thead>
@@ -390,7 +390,7 @@ export default function Relatorios() {
               <tbody>
                 {eventosFiltrados.map((e) => (
                   <tr key={e.id} className="border-t border-slate-800">
-                    <td className="py-3">
+                    <td className="py-3 pr-3">
                       <input
                         type="checkbox"
                         checked={eventosSelecionados.includes(e.id)}
@@ -398,13 +398,14 @@ export default function Relatorios() {
                       />
                     </td>
 
-                    <td className="text-blue-400 font-bold">
+                    {/* whitespace-nowrap: o código (ex.: DDS-149) fica em uma linha só */}
+                    <td className="text-blue-400 font-bold whitespace-nowrap pr-4">
                       {e.codigo_evento}
                     </td>
-                    <td>{e.titulo}</td>
-                    <td>{e.tipo}</td>
-                    <td>{e.instrutor || 'Não informado'}</td>
-                    <td>{formatarData(e.data)}</td>
+                    <td className="pr-4">{e.titulo}</td>
+                    <td className="pr-4 whitespace-nowrap">{e.tipo}</td>
+                    <td className="pr-4">{e.instrutor || 'Não informado'}</td>
+                    <td className="whitespace-nowrap">{formatarData(e.data)}</td>
                   </tr>
                 ))}
               </tbody>
