@@ -4,6 +4,7 @@ import LayoutAdmin from '@/app/components/LayoutAdmin'
 import Protegido from '@/app/components/Protegido'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
+import { nomesResponsaveis } from '@/app/lib/responsaveis'
 import { buscarTodos, emBlocos } from '@/app/lib/paginacao'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
@@ -16,6 +17,7 @@ type Evento = {
   data: string
   codigo_evento: string
   instrutor?: string
+  instrutor_2?: string | null
 }
 
 // FUNÇÃO PARA FORMATAR A DATA
@@ -164,7 +166,7 @@ export default function Relatorios() {
         const eventoReferente = eventos.find(e => e.id === p.evento_id)
         const nomeEvento = eventoReferente ? eventoReferente.titulo : 'Desconhecido'
         const codigoEvento = eventoReferente ? eventoReferente.codigo_evento : ''
-        const instrutorEvento = eventoReferente?.instrutor || 'Não informado'
+        const instrutorEvento = nomesResponsaveis(eventoReferente) || 'Não informado'
 
         return [
           codigoEvento,
@@ -191,7 +193,7 @@ export default function Relatorios() {
           a.setor || '',
           a.empresa || '',
           eventoReferente ? eventoReferente.titulo : 'Desconhecido',
-          eventoReferente?.instrutor || 'Não informado',
+          nomesResponsaveis(eventoReferente) || 'Não informado',
           '',
           'Ausência justificada',
           [a.motivo, a.observacao].filter(Boolean).join(' - '),
@@ -250,7 +252,7 @@ export default function Relatorios() {
         const eventoReferente = eventos.find(e => e.id === p.evento_id)
         const nomeEvento = eventoReferente ? eventoReferente.titulo : 'Desconhecido'
         const codigoEvento = eventoReferente ? eventoReferente.codigo_evento : ''
-        const instrutorEvento = eventoReferente?.instrutor || 'N/I'
+        const instrutorEvento = nomesResponsaveis(eventoReferente) || 'N/I'
 
         return [
           codigoEvento,
@@ -404,7 +406,7 @@ export default function Relatorios() {
                     </td>
                     <td className="pr-4">{e.titulo}</td>
                     <td className="pr-4 whitespace-nowrap">{e.tipo}</td>
-                    <td className="pr-4">{e.instrutor || 'Não informado'}</td>
+                    <td className="pr-4">{nomesResponsaveis(e) || 'Não informado'}</td>
                     <td className="whitespace-nowrap">{formatarData(e.data)}</td>
                   </tr>
                 ))}

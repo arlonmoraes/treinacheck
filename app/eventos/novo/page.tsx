@@ -15,6 +15,7 @@ export default function NovoEvento() {
   const [horaInicio, setHoraInicio] = useState('')
   const [horaFim, setHoraFim] = useState('')
   const [instrutor, setInstrutor] = useState('')
+  const [instrutor2, setInstrutor2] = useState('')
   const [exigirSelfie, setExigirSelfie] = useState(true)
   const [salvando, setSalvando] = useState(false)
   
@@ -155,6 +156,8 @@ export default function NovoEvento() {
           codigo,
           status: 'Aberto',
           exigir_selfie: exigirSelfie,
+          // Segundo responsável: só vai para o banco quando preenchido
+          ...(instrutor2.trim() ? { instrutor_2: instrutor2.trim() } : {}),
         },
       ])
       .select('codigo_evento')
@@ -254,6 +257,12 @@ export default function NovoEvento() {
               titulo="Responsável"
               value={instrutor}
               onChange={(e: any) => setInstrutor(e.target.value)}
+            />
+
+            <Campo
+              titulo="Segundo responsável (opcional)"
+              value={instrutor2}
+              onChange={(e: any) => setInstrutor2(e.target.value)}
             />
 
             <div className="flex items-center gap-3">

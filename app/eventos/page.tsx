@@ -4,6 +4,7 @@ import LayoutAdmin from '@/app/components/LayoutAdmin'
 import Protegido from '@/app/components/Protegido'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
+import { nomesResponsaveis } from '@/app/lib/responsaveis'
 import Link from 'next/link'
 
 type Evento = {
@@ -12,6 +13,7 @@ type Evento = {
   tipo: string
   data: string
   instrutor: string
+  instrutor_2?: string | null
   codigo: string
   codigo_evento?: string
   status?: string
@@ -268,7 +270,7 @@ export default function Eventos() {
                       valor={`${evento.hora_inicio || '--:--'} às ${evento.hora_fim || '--:--'}`} 
                     />
                     
-                    <Info titulo="👨‍🏫 Responsável" valor={evento.instrutor} />
+                    <Info titulo="👨‍🏫 Responsável" valor={nomesResponsaveis(evento)} />
                   </div>
 
                   {/* BOTÕES */}

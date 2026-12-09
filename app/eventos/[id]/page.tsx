@@ -12,6 +12,12 @@ import { Scanner } from '@yudiel/react-qr-scanner'
 import AusenciasJustificadas, {
   type Ausencia,
 } from '@/app/components/AusenciasJustificadas'
+import AssinaturasResponsaveis from '@/app/components/AssinaturasResponsaveis'
+import {
+  nomesResponsaveis,
+  vagasDeAssinatura,
+  type Assinatura,
+} from '@/app/lib/responsaveis'
 
 import {
   formatarDataHora,
@@ -26,6 +32,7 @@ type Evento = {
   hora_inicio?: string
   hora_fim?: string
   instrutor: string
+  instrutor_2?: string | null
   codigo: string
   status: string
   exigir_selfie: boolean
@@ -46,6 +53,9 @@ export default function EventoDetalhe() {
 
   /* AUSÊNCIAS JUSTIFICADAS (usadas nas exportações) */
   const [ausencias, setAusencias] = useState<Ausencia[]>([])
+
+  /* ASSINATURAS DOS RESPONSÁVEIS (usadas no PDF e no CSV) */
+  const [assinaturas, setAssinaturas] = useState<Assinatura[]>([])
 
   /* REABRIR EVENTO (alterar data e horário) */
   const [reabrindo, setReabrindo] = useState(false)
@@ -367,7 +377,7 @@ export default function EventoDetalhe() {
       let csvContent = "\uFEFF";
       csvContent += `NOME DO EVENTO:;${evento.titulo}\n`;
       csvContent += `TIPO DE EVENTO:;${evento.tipo}\n`;
-      csvContent += `INSTRUTOR / RESPONSÁVEL:;${evento.instrutor}\n`;
+      csvContent += `INSTRUTOR / RESPONSÁVEL:;${nomesResponsaveis(evento)}\n`;
       csvContent += `DATA DO EVENTO:;${evento.data}\n`;
       csvContent += `TOTAL DE PARTICIPANTES:;${presencasFiltradas.length}\n\n`;
       
@@ -395,6 +405,17 @@ export default function EventoDetalhe() {
           csvContent += linha.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';') + '\n';
         });
       }
+
+      // Situação das assinaturas dos responsáveis
+      csvContent += `\nASSINATURAS DOS RESPONSÁVEIS\n`;
+      csvContent += ['Responsável', 'Situação'].join(';') + '\n';
+      vagasDeAssinatura(evento, assinaturas).forEach((v) => {
+        const situacao = v.assinatura
+          ? `Assinado em ${formatarDataHora(v.assinatura.assinado_em)}`
+          : 'Pendente';
+        csvContent += [v.nome || 'Não informado', situacao]
+          .map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';') + '\n';
+      });
 
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
       const url = window.URL.createObjectURL(blob)
@@ -431,7 +452,7 @@ export default function EventoDetalhe() {
       
       doc.text(`Tipo: ${evento.tipo}`, 14, espacamentoY)
       espacamentoY += 8
-      doc.text(`Instrutor: ${evento.instrutor}`, 14, espacamentoY)
+      doc.text(`Instrutor: ${nomesResponsaveis(evento)}`, 14, espacamentoY)
       espacamentoY += 8
       doc.text(`Data: ${evento.data}`, 14, espacamentoY)
       espacamentoY += 12
@@ -468,6 +489,58 @@ export default function EventoDetalhe() {
           headStyles: { fillColor: [217, 119, 6] }
         })
       }
+
+      // Assinaturas dos responsáveis, no fim da lista
+      const vagas = vagasDeAssinatura(evento, assinaturas)
+      const alturaPagina = doc.internal.pageSize.getHeight()
+      let y =
+        ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? espacamentoY) + 14
+
+      // O bloco precisa de uns 50 mm; se não couber, vai para a próxima página
+      if (y + 50 > alturaPagina - 10) {
+        doc.addPage()
+        y = 20
+      }
+
+      doc.setFont('Helvetica', 'bold')
+      doc.setFontSize(12)
+      doc.setTextColor(33, 43, 54)
+      doc.text('Assinatura dos responsáveis', 14, y)
+      y += 6
+
+      const larguraBloco = 85
+      vagas.forEach((v, indice) => {
+        const x = 14 + indice * (larguraBloco + 12)
+        const alturaImagem = (larguraBloco * 220) / 700
+
+        if (v.assinatura) {
+          try {
+            doc.addImage(v.assinatura.imagem, 'PNG', x, y, larguraBloco, alturaImagem)
+          } catch (erroImagem) {
+            console.error('Erro ao colocar assinatura no PDF:', erroImagem)
+          }
+        }
+
+        const linhaY = y + alturaImagem + 2
+        doc.setDrawColor(100, 116, 139)
+        doc.line(x, linhaY, x + larguraBloco, linhaY)
+
+        doc.setFont('Helvetica', 'bold')
+        doc.setFontSize(10)
+        doc.setTextColor(33, 43, 54)
+        doc.text(v.nome || 'Nome não informado', x, linhaY + 5, { maxWidth: larguraBloco })
+
+        doc.setFont('Helvetica', 'normal')
+        doc.setFontSize(9)
+        doc.setTextColor(100, 116, 139)
+        doc.text(
+          v.assinatura
+            ? `Assinado em ${formatarDataHora(v.assinatura.assinado_em)}`
+            : 'Assinatura pendente',
+          x,
+          linhaY + 10
+        )
+      })
 
       doc.save(`relatorio-${evento.titulo.replace(/\s+/g, '_')}.pdf`)
     } catch (err) {
@@ -532,7 +605,7 @@ export default function EventoDetalhe() {
                     titulo="⏰ Horário"
                     valor={`${(evento.hora_inicio || '').slice(0, 5)} às ${(evento.hora_fim || '').slice(0, 5)}`}
                   />
-                  <Info titulo="👨‍🏫 Instrutor" valor={evento.instrutor} />
+                  <Info titulo="👨‍🏫 Instrutor" valor={nomesResponsaveis(evento)} />
                   <Info titulo="👥 Participantes" valor={presencasFiltradas.length} />
                   <Info titulo="📸 Selfie" valor={evento.exigir_selfie ? 'Obrigatória' : 'Opcional'} />
                 </div>
@@ -659,6 +732,9 @@ export default function EventoDetalhe() {
             presencas={presencas}
             onChange={setAusencias}
           />
+
+          {/* ASSINATURAS DOS RESPONSÁVEIS */}
+          <AssinaturasResponsaveis evento={evento} onChange={setAssinaturas} />
 
           {/* FILTROS E LISTA DE PRESENÇA */}
           <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl">
