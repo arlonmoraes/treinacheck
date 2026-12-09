@@ -2,15 +2,10 @@
 
 import LayoutAdmin from '@/app/components/LayoutAdmin'
 import Protegido from '@/app/components/Protegido'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
-import { buscarTodos, emBlocos } from '@/app/lib/paginacao'
 import { assinarSelfies } from '@/app/lib/selfies'
-import {
-  dataEmSaoPaulo,
-  diaDaSemanaEmSaoPaulo,
-  formatarHora,
-} from '@/app/lib/data'
+import { diaDaSemanaEmSaoPaulo, formatarHora } from '@/app/lib/data'
 
 import {
   BarChart,
@@ -23,6 +18,17 @@ import {
   Pie,
   Cell,
 } from 'recharts'
+
+type Resumo = {
+  total_eventos: number
+  eventos_abertos: number
+  total_presencas: number
+  presencas_hoje: number
+  por_tipo: Record<string, number>
+  ultimos_7_dias: { dia: string; total: number }[]
+  ranking: { nome: string; total: number }[]
+  ultimas: any[]
+}
 
 export default function Dashboard() {
   const [totalEventos, setTotalEventos] = useState(0)
@@ -40,10 +46,18 @@ export default function Dashboard() {
   /* AO VIVO */
   const [ultimasPresencas, setUltimasPresencas] = useState<any[]>([])
 
+  // Número da última busca: uma resposta mais antiga que chegue depois não
+  // sobrescreve números mais novos
+  const ultimaBusca = useRef(0)
+
   useEffect(() => {
     carregarDados()
 
     /* REALTIME */
+    // Agrupa os avisos: num DDS com 300 pessoas, antes eram 300 recargas
+    // completas seguidas. Agora recarrega no máximo a cada 5 segundos.
+    let espera: ReturnType<typeof setTimeout> | null = null
+
     const canal = supabase
       .channel('presencas-tempo-real')
       .on(
@@ -54,160 +68,68 @@ export default function Dashboard() {
           table: 'presencas',
         },
         () => {
-          carregarDados()
+          if (espera) return
+          espera = setTimeout(() => {
+            espera = null
+            carregarDados()
+          }, 5000)
         }
       )
       .subscribe()
 
     return () => {
+      if (espera) clearTimeout(espera)
       supabase.removeChannel(canal)
     }
   }, [])
 
   async function carregarDados() {
-    // 1. DESCOBRE QUEM ESTÁ LOGADO
-    const { data: { user } } = await supabase.auth.getUser()
+    const busca = ++ultimaBusca.current
 
-    if (!user) return
+    // Os números vêm prontos do banco (função resumo_dashboard), que usa as
+    // mesmas regras de acesso das outras telas: admin vê tudo; os demais
+    // veem os eventos do próprio setor, os que criaram e os tipos liberados
+    // para o setor. Antes esta tela baixava TODAS as presenças e somava
+    // aqui no navegador.
+    const { data, error } = await supabase.rpc('resumo_dashboard')
 
-    /* 2. EVENTOS */
-    // Quem enxerga o quê é decidido pelo banco (mesma regra das telas
-    // Eventos e Relatórios): admin vê tudo; os demais veem os eventos do
-    // próprio setor, os que criaram e os tipos liberados para o setor.
-    // Antes o dashboard contava só os eventos criados pela própria pessoa.
-    // Paginado: o Supabase corta em 1.000 linhas por consulta
-    const { data: eventos } = await buscarTodos((de, ate) =>
-      supabase
-        .from('eventos')
-        .select('*')
-        .order('id')
-        .range(de, ate)
-    )
+    if (busca !== ultimaBusca.current) return
 
-    setTotalEventos(eventos?.length || 0)
-
-    // NOVA LÓGICA DE EVENTOS ABERTOS (Exclui os "Planejados")
-    const abertos =
-      eventos?.filter((e) => {
-        if (e.status === 'Encerrado') return false
-        
-        if (e.data && e.hora_inicio && e.hora_fim) {
-          const agora = new Date()
-          const inicio = new Date(`${e.data}T${e.hora_inicio}`)
-          const fim = new Date(`${e.data}T${e.hora_fim}`)
-          
-          // Só é "Aberto" se o momento atual estiver ENTRE o início e o fim
-          return agora >= inicio && agora <= fim
-        }
-        
-        // Se o evento não tem horário configurado, mantém como aberto por padrão
-        return true
-      }) || []
-
-    setEventosAbertos(abertos.length)
-
-    /* TIPOS EVENTOS */
-    const dds = eventos?.filter((e) => e.tipo === 'DDS').length || 0
-    const ddq = eventos?.filter((e) => e.tipo === 'DDQ').length || 0
-    const treinamentos = eventos?.filter((e) => e.tipo === 'Treinamento').length || 0
-    const laboral = eventos?.filter((e) => e.tipo === 'Ginástica Laboral').length || 0 // <-- ADICIONADO AQUI
-
-    setDadosEventos([
-      { nome: 'DDS', total: dds },
-      { nome: 'DDQ', total: ddq },
-      { nome: 'Treinamento', total: treinamentos },
-      { nome: 'Laboral', total: laboral }, // <-- ADICIONADO NO GRÁFICO
-    ])
-
-    // Pega todos os IDs dos eventos deste usuário para buscar só as presenças dele
-    const idsEventosDoUsuario = eventos?.map((e) => e.id) || []
-
-    let presencas: any[] = []
-
-    /* 3. PRESENÇAS (Apenas dos eventos deste usuário) */
-    if (idsEventosDoUsuario.length > 0) {
-      // Busca em blocos e páginas: o Supabase corta em 1.000 linhas por consulta
-      for (const ids of emBlocos(idsEventosDoUsuario, 100)) {
-        const { data: presencasEncontradas } = await buscarTodos((de, ate) =>
-          supabase
-            .from('presencas')
-            .select('*')
-            .in('evento_id', ids) // <-- FILTRO DE PRIVACIDADE NAS PRESENÇAS
-            .order('data_hora', { ascending: false })
-            .order('id')
-            .range(de, ate)
-        )
-
-        presencas.push(...(presencasEncontradas || []))
-      }
-
-      // Mantém a ordem "mais recentes primeiro" depois de juntar os blocos
-      presencas.sort((a, b) =>
-        String(b.data_hora || '').localeCompare(String(a.data_hora || ''))
-      )
+    if (error || !data) {
+      console.error('Erro ao carregar o dashboard:', error)
+      return
     }
 
-    setTotalPresencas(presencas.length)
+    const r = data as Resumo
+
+    setTotalEventos(r.total_eventos)
+    setEventosAbertos(r.eventos_abertos)
+    setTotalPresencas(r.total_presencas)
+    setPresencasHoje(r.presencas_hoje)
+
+    setDadosEventos([
+      { nome: 'DDS', total: r.por_tipo['DDS'] || 0 },
+      { nome: 'DDQ', total: r.por_tipo['DDQ'] || 0 },
+      { nome: 'Treinamento', total: r.por_tipo['Treinamento'] || 0 },
+      { nome: 'Laboral', total: r.por_tipo['Ginástica Laboral'] || 0 },
+    ])
+
+    /* GRÁFICO: ÚLTIMOS 7 DIAS (até hoje, no horário de Brasília) */
+    const diasSemana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sab']
+    setDadosPresencas(
+      (r.ultimos_7_dias || []).map(({ dia, total }) => ({
+        dia: `${diasSemana[diaDaSemanaEmSaoPaulo(`${dia}T12:00:00Z`)]} ${dia.slice(8, 10)}/${dia.slice(5, 7)}`,
+        total,
+      }))
+    )
+
+    setRanking(r.ranking || [])
 
     /* ÚLTIMAS PRESENÇAS */
     // As selfies são privadas: gera links temporários só para as 8 exibidas
-    setUltimasPresencas(await assinarSelfies(presencas.slice(0, 8)))
-
-    /* PRESENÇAS HOJE */
-    // "Hoje" no horário de Brasília (antes comparava a data em UTC, que
-    // vira o dia às 21h)
-    const hoje = dataEmSaoPaulo()
-    const hojeFiltrado = presencas.filter(
-      (p) => p.data_hora && dataEmSaoPaulo(p.data_hora) === hoje
-    )
-
-    setPresencasHoje(hojeFiltrado.length)
-
-    /* GRÁFICO: ÚLTIMOS 7 DIAS */
-    // Antes somava todas as presenças da história por dia da semana (a
-    // barra "Seg" era o total de todas as segundas). Agora mostra só os
-    // últimos 7 dias, até hoje, no horário de Brasília.
-    const diasSemana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sab']
-    const [anoHoje, mesHoje, diaHoje] = hoje.split('-').map(Number)
-    const ultimos7: string[] = []
-
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(Date.UTC(anoHoje, mesHoje - 1, diaHoje - i))
-      ultimos7.push(d.toISOString().slice(0, 10))
-    }
-
-    const contagemPorDia: Record<string, number> = {}
-    ultimos7.forEach((d) => (contagemPorDia[d] = 0))
-
-    presencas.forEach((p) => {
-      if (!p.data_hora) return
-      const d = dataEmSaoPaulo(p.data_hora)
-      if (d in contagemPorDia) contagemPorDia[d]++
-    })
-
-    const grafico = ultimos7.map((d) => ({
-      dia: `${diasSemana[diaDaSemanaEmSaoPaulo(`${d}T12:00:00Z`)]} ${d.slice(8, 10)}/${d.slice(5, 7)}`,
-      total: contagemPorDia[d],
-    }))
-
-    setDadosPresencas(grafico)
-
-    /* RANKING */
-    const mapaRanking: any = {}
-
-    presencas.forEach((p) => {
-      if (!mapaRanking[p.nome]) {
-        mapaRanking[p.nome] = 0
-      }
-      mapaRanking[p.nome]++
-    })
-
-    const rankingFinal = Object.entries(mapaRanking)
-      .map(([nome, total]) => ({ nome, total }))
-      .sort((a: any, b: any) => (b.total as number) - (a.total as number))
-      .slice(0, 10)
-
-    setRanking(rankingFinal)
+    const ultimas = await assinarSelfies(r.ultimas || [])
+    if (busca !== ultimaBusca.current) return
+    setUltimasPresencas(ultimas)
   }
 
   return (
@@ -285,7 +207,6 @@ export default function Dashboard() {
                     flex
                     items-center
                     justify-between
-                    animate-pulse
                   "
                 >
                   <div className="flex items-center gap-4">

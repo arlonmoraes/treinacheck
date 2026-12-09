@@ -359,7 +359,14 @@ export default function EventoDetalhe() {
         foto_url: null,
       }
 
-      const { error } = await supabase.from('presencas').insert([novaPresenca])
+      // .select(): devolve a linha gravada para acrescentar só ela à lista.
+      // Antes cada crachá lido baixava a lista inteira de novo (numa
+      // integração com 300 pessoas, 300 linhas a cada leitura).
+      const { data: inserida, error } = await supabase
+        .from('presencas')
+        .insert([novaPresenca])
+        .select()
+        .single()
 
       // 23505 = o banco recusou por já existir presença dessa pessoa neste
       // evento (ex.: registrada por outro aparelho ou pelo check-in público)
@@ -375,7 +382,7 @@ export default function EventoDetalhe() {
 
       emitirBip('sucesso')
       setFeedbackScan(`✅ ${nomeLimpo} registrado!`)
-      carregar()
+      if (inserida) setPresencas((anteriores) => [inserida, ...anteriores])
 
     } catch (err) {
       emitirBip('erro')
