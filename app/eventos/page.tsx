@@ -21,6 +21,7 @@ type Evento = {
   hora_fim?: string
   usuario_id?: string
   setor?: string
+  presencas?: { count: number }[]
 }
 
 function formatarData(dataString: string) {
@@ -74,7 +75,8 @@ export default function Eventos() {
 
     let query = supabase
       .from('eventos')
-      .select('*')
+      // presencas(count): conta os presentes de cada evento na mesma consulta
+      .select('*, presencas(count)')
       .order('created_at', { ascending: false })
 
     // 🛡️ REGRA DE ISOLAMENTO INTELIGENTE POR SETOR E TIPO:
@@ -271,6 +273,7 @@ export default function Eventos() {
                     />
                     
                     <Info titulo="👨‍🏫 Responsável" valor={nomesResponsaveis(evento)} />
+                    <Info titulo="👥 Presentes" valor={evento.presencas?.[0]?.count ?? 0} />
                   </div>
 
                   {/* BOTÕES */}
