@@ -174,10 +174,12 @@ export default function RegistrarPresenca() {
 
       const nomeDigitado = nome.trim()
 
-      // Função do banco: devolve só quem bate com o nome digitado
-      // (a página pública não lê mais a tabela de funcionários inteira)
+      // Função do banco: devolve só quem bate com o nome digitado, e só
+      // com o código de um evento aberto agora. Não devolve matrícula (antes
+      // qualquer pessoa sem login conseguia listar nome e matrícula).
       const { data: correspondentes, error: erroFuncionarios } =
-        await supabase.rpc('buscar_funcionarios_checkin', {
+        await supabase.rpc('buscar_funcionarios_checkin_evento', {
+          p_codigo: eventoAtual.codigo,
           p_nome: nomeDigitado,
         })
 
@@ -190,7 +192,6 @@ export default function RegistrarPresenca() {
       }
 
       let idParaSalvar: string | null = null
-      let matriculaParaSalvar: string | null = null
       let nomeParaSalvar = nomeDigitado
 
       // Sempre pede confirmação quando o nome bate com algum funcionário,
@@ -218,7 +219,6 @@ export default function RegistrarPresenca() {
           }
 
           idParaSalvar = escolhido.id
-          matriculaParaSalvar = escolhido.matricula
           nomeParaSalvar = escolhido.nome
         }
         // NAO_SOU_NENHUM: registra só com o nome digitado (ex.: terceiro)
@@ -311,31 +311,41 @@ export default function RegistrarPresenca() {
               return
             }
 
-            // A hora da presença é carimbada pelo banco, não pelo relógio
-            // do aparelho.
-            const { error } = await supabase.from('presencas').insert([
+            // O registro passa por uma função do banco, que confere de novo
+            // evento aberto, horário, distância até o local e selfie (antes
+            // isso era conferido só aqui no celular, e dava para gravar
+            // direto na tabela sem passar por nada disso). Nome e matrícula
+            // do funcionário escolhido vêm do cadastro. A hora é carimbada
+            // pelo banco.
+            const { data: nomeRegistrado, error } = await supabase.rpc(
+              'registrar_presenca_checkin',
               {
-                evento_id: eventoFinal.id,
-                funcionario_id: idParaSalvar || null,
-                nome: nomeParaSalvar,
-                matricula: matriculaParaSalvar || null,
-                setor: setor.trim(),
-                empresa: empresa === 'Outros' ? empresaOutra.trim() : empresa,
-                foto_url: fotoUrl || null,
-              },
-            ])
+                p_codigo: eventoFinal.codigo,
+                p_nome: nomeParaSalvar,
+                p_funcionario_id: idParaSalvar,
+                p_setor: setor.trim(),
+                p_empresa: empresa === 'Outros' ? empresaOutra.trim() : empresa,
+                p_foto: fotoUrl || null,
+                p_latitude: pos?.coords.latitude ?? null,
+                p_longitude: pos?.coords.longitude ?? null,
+                p_precisao: pos?.coords.accuracy ?? null,
+              }
+            )
 
             if (error) {
-              console.error('Erro ao inserir presença:', error)
+              console.error('Erro ao registrar presença:', error)
               setSalvando(false)
               setMensagem('')
 
               // 23505 = o banco recusou por já existir presença dessa
-              // pessoa neste evento
+              // pessoa neste evento. P0001 = recusa explicada pela função
+              // do banco (fora do local, sem selfie, evento fechado...).
               if (error.code === '23505') {
                 alert(
                   `A presença de ${nomeParaSalvar} já estava registrada neste evento.`
                 )
+              } else if (error.code === 'P0001' && error.message) {
+                alert(error.message)
               } else {
                 alert('Erro ao registrar presença')
               }
@@ -343,7 +353,9 @@ export default function RegistrarPresenca() {
             }
 
             setSalvando(false)
-            alert(`Presença registrada com sucesso para ${nomeParaSalvar}!`)
+            alert(
+              `Presença registrada com sucesso para ${nomeRegistrado || nomeParaSalvar}!`
+            )
 
             setNome('')
             setSetor('')
@@ -481,7 +493,7 @@ export default function RegistrarPresenca() {
                 <option value="">Selecione seu nome correto...</option>
                 {homonimos.map((h: any) => (
                   <option key={h.id} value={h.id}>
-                    {h.nome} - {h.setor} (Matrícula: {h.matricula || 'N/A'})
+                    {h.nome}{h.setor ? ` - ${h.setor}` : ''}
                   </option>
                 ))}
                 <option value={NAO_SOU_NENHUM}>
