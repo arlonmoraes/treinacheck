@@ -151,6 +151,11 @@ export default function AssinaturasResponsaveis({
                     </div>
                     <p className="text-xs text-green-400">
                       ✅ Assinado em {formatarDataHora(vaga.assinatura.assinado_em)}
+                      {vaga.assinatura.assinado_por_nome && (
+                        <span className="block text-slate-400">
+                          Registrada por {vaga.assinatura.assinado_por_nome}
+                        </span>
+                      )}
                     </p>
                     {eAdmin && (
                       <button

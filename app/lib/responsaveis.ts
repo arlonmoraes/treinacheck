@@ -11,6 +11,8 @@ export type Assinatura = {
   imagem: string
   assinado_por: string
   assinado_em: string
+  // Nome (ou e-mail) de quem estava logado ao assinar, gravado pelo banco
+  assinado_por_nome?: string | null
 }
 
 type EventoComResponsaveis = {

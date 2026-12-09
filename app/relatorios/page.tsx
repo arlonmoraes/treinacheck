@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
 import { nomesResponsaveis } from '@/app/lib/responsaveis'
 import { buscarTodos, emBlocos } from '@/app/lib/paginacao'
+import { celulaCSV } from '@/app/lib/csv'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { formatarDataHora } from '@/app/lib/data'
@@ -34,6 +35,8 @@ export default function Relatorios() {
   const [ausencias, setAusencias] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [filtroTipo, setFiltroTipo] = useState('')
+  // true enquanto as presenças da seleção atual estão sendo buscadas
+  const [buscando, setBuscando] = useState(false)
 
   useEffect(() => {
     buscarEventos()
@@ -85,12 +88,20 @@ export default function Relatorios() {
   })
 
   useEffect(() => {
+    // Se a seleção mudar antes de terminar, o resultado desta busca é
+    // descartado. Antes uma busca antiga e lenta podia terminar por último
+    // e o CSV/PDF saía com eventos que já tinham sido desmarcados.
+    let cancelado = false
+
     async function buscarPresencas() {
       if (eventosSelecionados.length === 0) {
         setPresencas([])
         setAusencias([])
+        setBuscando(false)
         return
       }
+
+      setBuscando(true)
 
       // Busca em blocos e páginas: o Supabase corta em 1.000 linhas por consulta
       const todas: any[] = []
@@ -107,13 +118,20 @@ export default function Relatorios() {
 
         if (error) {
           console.log(error)
+          if (!cancelado) {
+            // Não deixa na tela as presenças da seleção anterior
+            setPresencas([])
+            setAusencias([])
+            setBuscando(false)
+            alert('Erro ao buscar as presenças. Tente selecionar de novo.')
+          }
           return
         }
 
         todas.push(...(data || []))
       }
 
-      setPresencas(todas)
+      if (cancelado) return
 
       // Ausências justificadas dos mesmos eventos
       const todasAusencias: any[] = []
@@ -136,24 +154,60 @@ export default function Relatorios() {
         todasAusencias.push(...(data || []))
       }
 
+      if (cancelado) return
+
+      setPresencas(todas)
       setAusencias(todasAusencias)
+      setBuscando(false)
     }
 
     buscarPresencas()
+
+    return () => {
+      cancelado = true
+    }
   }, [eventosSelecionados])
+
+  // Marca (ou desmarca) só os eventos visíveis no filtro. Antes comparava
+  // só a quantidade: com 3 DDS marcados e o filtro em DDQ (também 3
+  // eventos), o botão desmarcava tudo em vez de marcar os DDQ.
+  const todosVisiveisMarcados =
+    eventosFiltrados.length > 0 &&
+    eventosFiltrados.every((e) => eventosSelecionados.includes(e.id))
 
   function toggleAll() {
     const ids = eventosFiltrados.map((e) => e.id)
 
-    if (eventosSelecionados.length === ids.length) {
-      setEventosSelecionados([])
+    if (todosVisiveisMarcados) {
+      setEventosSelecionados((prev) => prev.filter((id) => !ids.includes(id)))
     } else {
-      setEventosSelecionados(ids)
+      setEventosSelecionados((prev) => [...new Set([...prev, ...ids])])
     }
+  }
+
+  // Selecionados que o filtro atual esconde (continuam na exportação)
+  const selecionadosOcultos = eventosSelecionados.filter(
+    (id) => !eventosFiltrados.some((e) => e.id === id)
+  ).length
+
+  // Não exporta durante a busca (sairia vazio ou com a seleção anterior)
+  // nem sem nenhum evento marcado
+  function podeExportar() {
+    if (eventosSelecionados.length === 0) {
+      alert('Selecione pelo menos um evento.')
+      return false
+    }
+    if (buscando) {
+      alert('Aguarde: as presenças ainda estão sendo carregadas.')
+      return false
+    }
+    return true
   }
 
   // CSV COM INSTRUTOR
   function exportarCSV() {
+    if (!podeExportar()) return
+
     const linhas = [
       [
         'Código do Evento',
@@ -210,7 +264,7 @@ export default function Relatorios() {
     const csv = linhas
       .map((linha) =>
         linha
-          .map((c) => `"${String(c).replace(/"/g, '""')}"`)
+          .map(celulaCSV)
           .join(';')
       )
       .join('\n')
@@ -232,6 +286,8 @@ export default function Relatorios() {
 
   // PDF COM INSTRUTOR
   function exportarPDF() {
+    if (!podeExportar()) return
+
     const doc = new jsPDF()
 
     doc.setFontSize(20)
@@ -310,14 +366,14 @@ export default function Relatorios() {
   if (loading) {
     // Dentro do Protegido: quem não está logado é levado para o login
     return (
-      <Protegido>
+      <Protegido papeis={['admin', 'responsavel']}>
         <div className="p-10 text-white">Carregando...</div>
       </Protegido>
     )
   }
 
   return (
-    <Protegido>
+    <Protegido papeis={['admin', 'responsavel']}>
       <LayoutAdmin>
         <div className="space-y-8">
 
@@ -359,25 +415,32 @@ export default function Relatorios() {
               onClick={toggleAll}
               className="bg-slate-700 px-4 py-2 rounded-xl text-white"
             >
-              Selecionar visíveis
+              {todosVisiveisMarcados ? 'Desmarcar visíveis' : 'Selecionar visíveis'}
             </button>
 
             <button
               onClick={exportarCSV}
-              className="bg-green-600 px-4 py-2 rounded-xl text-white"
+              disabled={buscando}
+              className="bg-green-600 disabled:opacity-50 px-4 py-2 rounded-xl text-white"
             >
               Exportar CSV
             </button>
 
             <button
               onClick={exportarPDF}
-              className="bg-red-600 px-4 py-2 rounded-xl text-white"
+              disabled={buscando}
+              className="bg-red-600 disabled:opacity-50 px-4 py-2 rounded-xl text-white"
             >
               Exportar PDF
             </button>
 
             <div className="ml-auto text-slate-300">
               👥 {eventosSelecionados.length} selecionados
+              {selecionadosOcultos > 0 && (
+                <span className="text-amber-400">
+                  {' '}({selecionadosOcultos} fora do filtro atual, entram na exportação)
+                </span>
+              )}
             </div>
           </div>
 
@@ -423,7 +486,7 @@ export default function Relatorios() {
           {/* RESULTADO */}
           <div className="bg-slate-900 p-6 rounded-2xl border border-slate-800 text-slate-300">
             👥 Presenças encontradas:{' '}
-            <strong>{presencas.length}</strong>
+            <strong>{buscando ? 'carregando...' : presencas.length}</strong>
           </div>
 
         </div>

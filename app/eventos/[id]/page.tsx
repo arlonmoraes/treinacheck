@@ -5,6 +5,7 @@ import Protegido from '@/app/components/Protegido'
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
 import { buscarTodos } from '@/app/lib/paginacao'
+import { celulaCSV } from '@/app/lib/csv'
 import { useParams } from 'next/navigation'
 import { QRCodeSVG } from 'qrcode.react'
 import jsPDF from 'jspdf'
@@ -418,9 +419,9 @@ export default function EventoDetalhe() {
     if (!evento) return
     try {
       let csvContent = "\uFEFF";
-      csvContent += `NOME DO EVENTO:;${evento.titulo}\n`;
-      csvContent += `TIPO DE EVENTO:;${evento.tipo}\n`;
-      csvContent += `INSTRUTOR / RESPONSÁVEL:;${nomesResponsaveis(evento)}\n`;
+      csvContent += `NOME DO EVENTO:;${celulaCSV(evento.titulo)}\n`;
+      csvContent += `TIPO DE EVENTO:;${celulaCSV(evento.tipo)}\n`;
+      csvContent += `INSTRUTOR / RESPONSÁVEL:;${celulaCSV(nomesResponsaveis(evento))}\n`;
       csvContent += `DATA DO EVENTO:;${evento.data}\n`;
       csvContent += `TOTAL DE PARTICIPANTES:;${presencasFiltradas.length}\n\n`;
       
@@ -432,7 +433,7 @@ export default function EventoDetalhe() {
           p.nome || '', p.matricula || 'N/A', p.setor || '', p.centro_custo || '', p.empresa || '',
           p.data_hora ? formatarDataHora(p.data_hora) : '',
         ];
-        csvContent += linha.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';') + '\n';
+        csvContent += linha.map(celulaCSV).join(';') + '\n';
       });
 
       // Ausências justificadas, em bloco separado das presenças
@@ -445,7 +446,7 @@ export default function EventoDetalhe() {
             a.nome || '', a.matricula || 'N/A', a.setor || '', a.empresa || '',
             a.motivo || '', a.observacao || '',
           ];
-          csvContent += linha.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';') + '\n';
+          csvContent += linha.map(celulaCSV).join(';') + '\n';
         });
       }
 
@@ -454,10 +455,13 @@ export default function EventoDetalhe() {
       csvContent += ['Responsável', 'Situação'].join(';') + '\n';
       vagasDeAssinatura(evento, assinaturas).forEach((v) => {
         const situacao = v.assinatura
-          ? `Assinado em ${formatarDataHora(v.assinatura.assinado_em)}`
+          ? `Assinado em ${formatarDataHora(v.assinatura.assinado_em)}` +
+            (v.assinatura.assinado_por_nome
+              ? ` (registrada por ${v.assinatura.assinado_por_nome})`
+              : '')
           : 'Pendente';
         csvContent += [v.nome || 'Não informado', situacao]
-          .map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';') + '\n';
+          .map(celulaCSV).join(';') + '\n';
       });
 
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
@@ -583,6 +587,18 @@ export default function EventoDetalhe() {
           x,
           linhaY + 10
         )
+
+        // Quem estava logado no aparelho na hora da assinatura (pode ser
+        // diferente do responsável, se outra pessoa passou o celular)
+        if (v.assinatura?.assinado_por_nome) {
+          doc.setFontSize(8)
+          doc.text(
+            `Registrada no sistema por: ${v.assinatura.assinado_por_nome}`,
+            x,
+            linhaY + 14,
+            { maxWidth: larguraBloco }
+          )
+        }
       })
 
       doc.save(`relatorio-${evento.titulo.replace(/\s+/g, '_')}.pdf`)

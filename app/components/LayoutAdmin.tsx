@@ -128,9 +128,12 @@ export default function LayoutAdmin({
             </Link>
           )}
 
-          <Link href="/relatorios" className={menuItem} onClick={fecharMenu}>
-            📄 Relatórios
-          </Link>
+          {/* Relatórios exportam nome e matrícula: só admin e responsável */}
+          {podeCriarEvento && (
+            <Link href="/relatorios" className={menuItem} onClick={fecharMenu}>
+              📄 Relatórios
+            </Link>
+          )}
         </nav>
 
         {/* BOTÃO SAIR */}

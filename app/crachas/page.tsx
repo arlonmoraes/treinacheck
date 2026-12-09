@@ -106,7 +106,7 @@ export default function GeradorCrachas() {
   }
 
   return (
-    <Protegido>
+    <Protegido papeis={['admin']}>
       <LayoutAdmin>
         <div className="space-y-8 p-2 sm:p-0 print:hidden">
           <div>
