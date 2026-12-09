@@ -73,6 +73,76 @@ export default function EventoDetalhe() {
   /* FILTROS */
   const [filtroEmpresa, setFiltroEmpresa] = useState('')
 
+  /* LISTA AO VIVO */
+  const [aoVivo, setAoVivo] = useState(false)
+  // ids que acabaram de chegar, destacados por alguns segundos
+  const [recentes, setRecentes] = useState<string[]>([])
+
+  // Check-ins feitos pelo celular de cada pessoa (QR) aparecem aqui na
+  // hora, sem recarregar a página. O banco só envia presenças de eventos
+  // que quem está logado pode ver.
+  useEffect(() => {
+    const id = params.id as string
+    if (!id) return
+
+    let jaConectou = false
+
+    const canal = supabase
+      .channel(`presencas-evento-${id}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'presencas', filter: `evento_id=eq.${id}` },
+        (payload) => {
+          const nova = payload.new as { id: string }
+          setPresencas((anteriores) =>
+            anteriores.some((p) => p.id === nova.id) ? anteriores : [nova, ...anteriores]
+          )
+          setRecentes((r) => [...r, nova.id])
+          setTimeout(() => setRecentes((r) => r.filter((x) => x !== nova.id)), 6000)
+        }
+      )
+      .on(
+        'postgres_changes',
+        // Exclusões não aceitam filtro por evento: remove pelo id
+        { event: 'DELETE', schema: 'public', table: 'presencas' },
+        (payload) => {
+          const apagada = payload.old as { id?: string }
+          if (apagada?.id) {
+            setPresencas((anteriores) => anteriores.filter((p) => p.id !== apagada.id))
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          setAoVivo(true)
+          // Reconectou (ex.: celular ficou sem sinal): busca o que chegou
+          // enquanto estava desconectado
+          if (jaConectou) recarregarPresencas(id)
+          jaConectou = true
+        } else {
+          setAoVivo(false)
+        }
+      })
+
+    return () => {
+      supabase.removeChannel(canal)
+    }
+  }, [params.id])
+
+  async function recarregarPresencas(eventoId: string) {
+    const { data: lista, error } = await buscarTodos((de, ate) =>
+      supabase
+        .from('presencas')
+        .select('*')
+        .eq('evento_id', eventoId)
+        .order('data_hora', { ascending: false })
+        .order('id')
+        .range(de, ate)
+    )
+
+    if (!error) setPresencas(lista || [])
+  }
+
   useEffect(() => {
     carregar()
 
@@ -383,7 +453,12 @@ export default function EventoDetalhe() {
 
       emitirBip('sucesso')
       setFeedbackScan(`✅ ${nomeLimpo} registrado!`)
-      if (inserida) setPresencas((anteriores) => [inserida, ...anteriores])
+      // A lista ao vivo pode ter trazido a mesma presença antes
+      if (inserida) {
+        setPresencas((anteriores) =>
+          anteriores.some((p) => p.id === inserida.id) ? anteriores : [inserida, ...anteriores]
+        )
+      }
 
     } catch (err) {
       emitirBip('erro')
@@ -816,10 +891,19 @@ export default function EventoDetalhe() {
           <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl">
             <div className="flex justify-between items-center mb-6">
               <h2 className="text-xl font-bold text-white">👥 Lista de Presença ({presencasFiltradas.length})</h2>
+              <span
+                className={`text-xs px-3 py-1 rounded-full ${aoVivo ? 'bg-green-900/60 text-green-300' : 'bg-slate-800 text-slate-400'}`}
+                title={aoVivo ? 'Novos check-ins aparecem sozinhos' : 'Reconectando; recarregue se demorar'}
+              >
+                {aoVivo ? '● Ao vivo' : '○ Reconectando...'}
+              </span>
             </div>
             <div className="space-y-3">
               {presencasFiltradas.map((p) => (
-                <div key={p.id} className="bg-slate-800 rounded-2xl p-4 flex flex-col gap-2">
+                <div
+                  key={p.id}
+                  className={`rounded-2xl p-4 flex flex-col gap-2 transition-colors duration-700 ${recentes.includes(p.id) ? 'bg-green-900/50 ring-1 ring-green-500' : 'bg-slate-800'}`}
+                >
                   <h3 className="text-lg font-bold text-white">{p.nome}</h3>
                   <div className="grid grid-cols-3 gap-2">
                     <MiniInfo titulo="Setor" valor={p.setor} />

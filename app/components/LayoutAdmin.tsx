@@ -134,6 +134,13 @@ export default function LayoutAdmin({
               📄 Relatórios
             </Link>
           )}
+
+          {/* Cadastro e histórico por pessoa: admin e responsável (só admin edita) */}
+          {podeCriarEvento && (
+            <Link href="/funcionarios" className={menuItem} onClick={fecharMenu}>
+              👷 Funcionários
+            </Link>
+          )}
         </nav>
 
         {/* BOTÃO SAIR */}
