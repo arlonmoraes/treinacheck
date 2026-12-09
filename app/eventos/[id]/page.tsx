@@ -77,6 +77,21 @@ export default function EventoDetalhe() {
   const [aoVivo, setAoVivo] = useState(false)
   // ids que acabaram de chegar, destacados por alguns segundos
   const [recentes, setRecentes] = useState<string[]>([])
+  // Presenças que chegaram na tela sem vir de uma busca completa (ao vivo
+  // ou pelo scanner). Uma busca que começou antes delas não as traz, então
+  // ao trocar a lista elas são mantidas (senão sumiriam da tela).
+  const chegadasNaTela = useRef(new Set<string>())
+
+  // Troca a lista pela do banco sem perder quem chegou durante a busca
+  function aplicarListaDoBanco(lista: { id: string }[]) {
+    setPresencas((anteriores) => {
+      const doBanco = new Set(lista.map((p) => p.id))
+      const chegaram = anteriores.filter(
+        (p) => chegadasNaTela.current.has(p.id) && !doBanco.has(p.id)
+      )
+      return [...chegaram, ...lista]
+    })
+  }
 
   // Check-ins feitos pelo celular de cada pessoa (QR) aparecem aqui na
   // hora, sem recarregar a página. O banco só envia presenças de eventos
@@ -94,6 +109,7 @@ export default function EventoDetalhe() {
         { event: 'INSERT', schema: 'public', table: 'presencas', filter: `evento_id=eq.${id}` },
         (payload) => {
           const nova = payload.new as { id: string }
+          chegadasNaTela.current.add(nova.id)
           setPresencas((anteriores) =>
             anteriores.some((p) => p.id === nova.id) ? anteriores : [nova, ...anteriores]
           )
@@ -108,6 +124,7 @@ export default function EventoDetalhe() {
         (payload) => {
           const apagada = payload.old as { id?: string }
           if (apagada?.id) {
+            chegadasNaTela.current.delete(apagada.id)
             setPresencas((anteriores) => anteriores.filter((p) => p.id !== apagada.id))
           }
         }
@@ -127,6 +144,8 @@ export default function EventoDetalhe() {
     return () => {
       supabase.removeChannel(canal)
     }
+    // recarregarPresencas só usa o id recebido e funções de estado
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.id])
 
   async function recarregarPresencas(eventoId: string) {
@@ -140,7 +159,7 @@ export default function EventoDetalhe() {
         .range(de, ate)
     )
 
-    if (!error) setPresencas(lista || [])
+    if (!error) aplicarListaDoBanco(lista || [])
   }
 
   useEffect(() => {
@@ -187,7 +206,7 @@ export default function EventoDetalhe() {
         .range(de, ate)
     )
 
-    setPresencas(lista || [])
+    aplicarListaDoBanco(lista || [])
     setLoading(false)
   }
 
@@ -444,7 +463,7 @@ export default function EventoDetalhe() {
       if (error?.code === '23505') {
         emitirBip('aviso')
         setFeedbackScan(`⚠️ ${nomeLimpo} já foi registrado!`)
-        carregar()
+        if (evento?.id) recarregarPresencas(evento.id)
         liberar(2000)
         return
       }
@@ -455,6 +474,7 @@ export default function EventoDetalhe() {
       setFeedbackScan(`✅ ${nomeLimpo} registrado!`)
       // A lista ao vivo pode ter trazido a mesma presença antes
       if (inserida) {
+        chegadasNaTela.current.add(inserida.id)
         setPresencas((anteriores) =>
           anteriores.some((p) => p.id === inserida.id) ? anteriores : [inserida, ...anteriores]
         )

@@ -148,7 +148,14 @@ export default function Relatorios() {
 
         if (error) {
           console.log(error)
-          break
+          // Sem as ausências o relatório sairia incompleto sem aviso
+          if (!cancelado) {
+            setPresencas([])
+            setAusencias([])
+            setBuscando(false)
+            alert('Erro ao buscar as ausências justificadas. Tente selecionar de novo.')
+          }
+          return
         }
 
         todasAusencias.push(...(data || []))
