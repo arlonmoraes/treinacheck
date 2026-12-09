@@ -2,7 +2,7 @@
 
 import LayoutAdmin from '@/app/components/LayoutAdmin'
 import Protegido from '@/app/components/Protegido'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
 import { buscarTodos } from '@/app/lib/paginacao'
 import { useParams } from 'next/navigation'
@@ -47,7 +47,12 @@ export default function EventoDetalhe() {
 
   /* ESTADOS DO MODO SCANNER */
   const [modoScanner, setModoScanner] = useState(false)
-  const [scaneando, setScaneando] = useState(false)
+  // Trava imediata contra leitura dupla: um estado do React só muda no
+  // próximo render, e o leitor pode disparar duas vezes antes disso.
+  const travaScan = useRef(false)
+  const ultimaLeitura = useRef({ texto: '', quando: 0 })
+  // Evento atual para o aviso de "internet voltou" (registrado uma vez só)
+  const eventoRef = useRef<Evento | null>(null)
   const [feedbackScan, setFeedbackScan] = useState('')
   const [filaOfflineContagem, setFilaOfflineContagem] = useState(0)
 
@@ -66,7 +71,6 @@ export default function EventoDetalhe() {
 
   /* FILTROS */
   const [filtroEmpresa, setFiltroEmpresa] = useState('')
-  const [filtroTipo, setFiltroTipo] = useState('')
 
   useEffect(() => {
     carregar()
@@ -99,6 +103,7 @@ export default function EventoDetalhe() {
     }
 
     setEvento(data)
+    eventoRef.current = data
 
     // Busca paginada: o Supabase corta em 1.000 linhas por consulta
     const { data: lista } = await buscarTodos((de, ate) =>
@@ -163,15 +168,15 @@ export default function EventoDetalhe() {
   }
 
   /* VERIFICA O STATUS REAL DO EVENTO ANTES DE REGISTRAR PRESENÇA */
-  async function verificarEventoAberto(): Promise<boolean> {
-    if (!evento?.id) return false
+  async function verificarEventoAberto(id = evento?.id): Promise<boolean> {
+    if (!id) return false
 
     if (!navigator.onLine) return false
 
     const { data, error } = await supabase
       .from('eventos')
       .select('status')
-      .eq('id', evento.id)
+      .eq('id', id)
       .single()
 
     if (error || !data) {
@@ -227,32 +232,75 @@ export default function EventoDetalhe() {
     setFilaOfflineContagem(obterFilaOffline().length)
   }
 
+  // Fila deixada por versões antigas do app neste aparelho. O app não grava
+  // mais presenças offline; isto só envia o que ficou guardado.
   async function sincronizarFilaOffline() {
-    if (!navigator.onLine || !evento) return
+    const eventoAtual = eventoRef.current
+    if (!navigator.onLine || !eventoAtual) return
 
-    const eventoAberto = await verificarEventoAberto()
+    const fila = obterFilaOffline()
+    if (fila.length === 0) return
+
+    const eventoAberto = await verificarEventoAberto(eventoAtual.id)
     if (!eventoAberto) {
       alert('Sincronização bloqueada: o evento não está aberto para registro de presença. Os registros continuam guardados neste dispositivo.')
       return
     }
     
-    const fila = obterFilaOffline()
-    if (fila.length === 0) return
-
-    const { error } = await supabase.from('presencas').insert(fila)
-
-    if (!error) {
-      localStorage.removeItem(`offline_event_${evento.id}`)
-      atualizarContagemOffline()
-      carregar()
-      alert('⚡ Presenças offline sincronizadas com o servidor!')
+    // Um por um: antes, um único registro repetido (erro 23505) fazia o
+    // lote inteiro falhar em silêncio e a fila ficava presa para sempre.
+    const restantes: typeof fila = []
+    for (const item of fila) {
+      const { error } = await supabase.from('presencas').insert([item])
+      if (error && error.code !== '23505') restantes.push(item)
     }
+
+    if (restantes.length > 0) {
+      localStorage.setItem(`offline_event_${eventoAtual.id}`, JSON.stringify(restantes))
+    } else {
+      localStorage.removeItem(`offline_event_${eventoAtual.id}`)
+    }
+
+    atualizarContagemOffline()
+    carregar()
+    alert(
+      restantes.length > 0
+        ? `Sincronizadas ${fila.length - restantes.length} presenças. ${restantes.length} não puderam ser enviadas; tente de novo.`
+        : 'Presenças offline sincronizadas com o servidor!'
+    )
   }
 
   /* LÓGICA DO MODO SCANNER SUPORTANDO FUNCIONÁRIOS E TERCEIROS FIXOS */
   async function onScanCracha(texto: string) {
-    if (scaneando) return
-    setScaneando(true)
+    if (travaScan.current) return
+
+    // Ignora o mesmo crachá lido de novo nos próximos 3 segundos
+    const agora = Date.now()
+    if (
+      texto === ultimaLeitura.current.texto &&
+      agora - ultimaLeitura.current.quando < 3000
+    ) {
+      return
+    }
+    ultimaLeitura.current = { texto, quando: agora }
+
+    travaScan.current = true
+
+    // Libera o leitor depois de mostrar a mensagem
+    const liberar = (ms: number) =>
+      setTimeout(() => {
+        travaScan.current = false
+        setFeedbackScan('')
+      }, ms)
+
+    // Sem internet não dá para confirmar o evento nem gravar a presença.
+    // Antes aparecia "evento não está aberto", o que confundia.
+    if (!navigator.onLine) {
+      emitirBip('erro')
+      setFeedbackScan('📵 Sem internet. Conecte o aparelho e leia o crachá de novo.')
+      liberar(3000)
+      return
+    }
 
     try {
       // 1. Confere se o evento está aberto
@@ -260,10 +308,7 @@ export default function EventoDetalhe() {
       if (!eventoAberto) {
         emitirBip('erro')
         setFeedbackScan('❌ Presença bloqueada! O evento não está aberto para registro.')
-        setTimeout(() => {
-          setScaneando(false)
-          setFeedbackScan('')
-        }, 3000)
+        liberar(3000)
         return
       }
 
@@ -298,7 +343,7 @@ export default function EventoDetalhe() {
       if (jaNaTela || jaNoOffline) {
         emitirBip('aviso')
         setFeedbackScan(`⚠️ ${nomeLimpo} já foi registrado!`)
-        setTimeout(() => { setScaneando(false); setFeedbackScan(''); }, 2000)
+        liberar(2000)
         return
       }
 
@@ -314,16 +359,6 @@ export default function EventoDetalhe() {
         foto_url: null,
       }
 
-      if (!navigator.onLine) {
-        emitirBip('erro')
-        setFeedbackScan('❌ Sem internet. Não foi possível confirmar se o evento está aberto.')
-        setTimeout(() => {
-          setScaneando(false)
-          setFeedbackScan('')
-        }, 3000)
-        return
-      }
-
       const { error } = await supabase.from('presencas').insert([novaPresenca])
 
       // 23505 = o banco recusou por já existir presença dessa pessoa neste
@@ -332,7 +367,7 @@ export default function EventoDetalhe() {
         emitirBip('aviso')
         setFeedbackScan(`⚠️ ${nomeLimpo} já foi registrado!`)
         carregar()
-        setTimeout(() => { setScaneando(false); setFeedbackScan(''); }, 2000)
+        liberar(2000)
         return
       }
 
@@ -358,17 +393,18 @@ export default function EventoDetalhe() {
       }
     }
 
-    setTimeout(() => {
-      setScaneando(false)
-      setFeedbackScan('')
-    }, 2000)
+    liberar(2000)
   }
 
   /* FILTRO */
+  // O filtro de "tipo" foi removido: ele comparava o tipo do evento (que é
+  // um só) e, com outro tipo escolhido, esvaziava a lista e as exportações.
+  // "Outros" agora pega qualquer empresa que não seja BBA ou BEC (antes só
+  // quem tinha digitado literalmente "Outros").
   const presencasFiltradas = presencas.filter((p) => {
-    const empresaOk = !filtroEmpresa || p.empresa === filtroEmpresa
-    const tipoOk = !filtroTipo || evento?.tipo === filtroTipo
-    return empresaOk && tipoOk
+    if (!filtroEmpresa) return true
+    if (filtroEmpresa === 'Outros') return p.empresa !== 'BBA' && p.empresa !== 'BEC'
+    return p.empresa === filtroEmpresa
   })
 
   function exportarCSV() {
@@ -706,7 +742,7 @@ export default function EventoDetalhe() {
                   </div>
                 ) : (
                   <p className="text-sm text-slate-500 text-center sm:text-left">
-                    Use a câmera para registrar presenças com bipe sonoro e suporte completo sem internet.
+                    Use a câmera para registrar presenças com bipe sonoro. Precisa de internet.
                   </p>
                 )}
               </div>
@@ -739,21 +775,18 @@ export default function EventoDetalhe() {
           {/* FILTROS E LISTA DE PRESENÇA */}
           <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-2xl">
             <h2 className="text-xl font-bold mb-4 text-white">🔎 Filtros</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3">
               <select value={filtroEmpresa} onChange={(e) => setFiltroEmpresa(e.target.value)} className="bg-slate-800 border border-slate-700 rounded-xl p-3 text-white text-sm">
                 <option value="">Todas empresas</option>
                 <option value="BBA">BBA</option>
                 <option value="BEC">BEC</option>
                 <option value="Outros">Outros</option>
               </select>
-              <select value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)} className="bg-slate-800 border border-slate-700 rounded-xl p-3 text-white text-sm">
-                <option value="">Todos tipos</option>
-                <option value="DDS">DDS</option>
-                <option value="DDQ">DDQ</option>
-                <option value="Treinamento">Treinamento</option>
-                <option value="Reunião">Reunião</option>
-                <option value="Integração">Integração</option>
-              </select>
+              {filtroEmpresa && (
+                <p className="text-amber-400 text-sm">
+                  ⚠️ Filtro ativo: a lista, o total e as exportações (PDF/CSV) mostram só {filtroEmpresa}.
+                </p>
+              )}
             </div>
           </div>
 

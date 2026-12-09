@@ -3,6 +3,7 @@ type Props = {
   type?: string
   value: any
   onChange: any
+  autoComplete?: string
 }
 
 export default function Input({
@@ -10,6 +11,7 @@ export default function Input({
   type = 'text',
   value,
   onChange,
+  autoComplete,
 }: Props) {
   return (
     <div className="mb-4">
@@ -21,6 +23,7 @@ export default function Input({
         type={type}
         value={value}
         onChange={onChange}
+        autoComplete={autoComplete}
         className="
           w-full
           bg-slate-800

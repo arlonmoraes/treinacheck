@@ -13,6 +13,7 @@ export default function LayoutAdmin({
   const router = useRouter()
   
   const [menuAberto, setMenuAberto] = useState(false)
+  const [podeCriarEvento, setPodeCriarEvento] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false) // 🛡️ Controle de acesso visual
 
   useEffect(() => {
@@ -26,8 +27,15 @@ export default function LayoutAdmin({
           .eq('id', user.id)
           .single()
 
-        if (perfil?.role === 'admin') {
+        // Normaliza como as outras telas ("Admin", "admin " etc.)
+        const role = (perfil?.role || '').toLowerCase().trim()
+
+        if (role === 'admin') {
           setIsAdmin(true)
+        }
+
+        if (role === 'admin' || role === 'responsavel') {
+          setPodeCriarEvento(true)
         }
       }
     }
@@ -107,15 +115,17 @@ export default function LayoutAdmin({
           </Link>
           
           {/* 🛑 ITENS EXCLUSIVOS PARA ADMINISTRADORES */}
+          {/* Responsáveis também criam eventos (antes o item só aparecia para admin) */}
+          {podeCriarEvento && (
+            <Link href="/eventos/novo" className={menuItem} onClick={fecharMenu}>
+              ➕ Novo Evento
+            </Link>
+          )}
+
           {isAdmin && (
-            <>
-              <Link href="/eventos/novo" className={menuItem} onClick={fecharMenu}>
-                ➕ Novo Evento
-              </Link>
-              <Link href="/crachas" className={menuItem} onClick={fecharMenu}>
-                🪪 Gerar Crachás
-              </Link>
-            </>
+            <Link href="/crachas" className={menuItem} onClick={fecharMenu}>
+              🪪 Gerar Crachás
+            </Link>
           )}
 
           <Link href="/relatorios" className={menuItem} onClick={fecharMenu}>

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
 import { nomesResponsaveis } from '@/app/lib/responsaveis'
 import Link from 'next/link'
+import { buscarTodos } from '@/app/lib/paginacao'
 
 type Evento = {
   id: string
@@ -73,44 +74,21 @@ export default function Eventos() {
     setUserRole(role)
     setUserSetor(setor)
 
-    let query = supabase
-      .from('eventos')
-      // presencas(count): conta os presentes de cada evento na mesma consulta
-      .select('*, presencas(count)')
-      .order('created_at', { ascending: false })
-
-    // 🛡️ REGRA DE ISOLAMENTO INTELIGENTE POR SETOR E TIPO:
-    const eAdmin = role.includes('admin')
-
-    if (!eAdmin) {
-      // Definimos quais tipos de eventos globais este setor pode enxergar além do seu próprio setor
-      let tiposGlobaisPermitidos: string[] = []
-
-      if (setor === 'EHS') {
-        tiposGlobaisPermitidos = ['DDS', 'Integração', 'Ginástica Laboral']
-      } else if (setor === 'GARANTIA DA QUALIDADE') {
-        tiposGlobaisPermitidos = ['DDQ', 'Gestão de Mudança']
-      } else if (setor === 'RH') {
-        tiposGlobaisPermitidos = ['Treinamento', 'Integração']
-      }
-
-      // Se o setor tem permissão de ver tipos específicos globalmente OU o seu próprio setor
-      if (tiposGlobaisPermitidos.length > 0) {
-        // Traz eventos que sejam do setor dele OU cujos tipos pertençam à lista global permitida
-        // No Supabase, fazemos uma query combinada (Setor Igual OU Tipo In List)
-        // Aspas: nomes com espaço (ex.: "Gestão de Mudança") precisam delas
-        const tiposStr = tiposGlobaisPermitidos.map((t) => `"${t}"`).join(',')
-        query = query.or(`setor.eq."${setor}",tipo.in.(${tiposStr})`)
-      } else if (setor) {
-        // Demais setores (ex: TI): veem estritamente apenas o que é do seu setor
-        query = query.eq('setor', setor)
-      } else {
-        // Sem setor cadastrado, bloqueia por segurança
-        query = query.eq('setor', 'SETOR_INEXISTENTE')
-      }
-    }
-
-    const { data, error } = await query
+    // Quem enxerga o quê é decidido pelo banco (mesma regra do Dashboard e
+    // de Relatórios): admin vê tudo; os demais veem os eventos do próprio
+    // setor, os que criaram e os tipos liberados para o setor (EHS, RH e
+    // Garantia da Qualidade). Antes esta tela repetia a regra aqui, com
+    // pequenas diferenças (ex.: escondia os eventos que a pessoa criou).
+    // Paginado: o Supabase corta em 1.000 linhas por consulta.
+    const { data, error } = await buscarTodos<Evento>((de, ate) =>
+      supabase
+        .from('eventos')
+        // presencas(count): conta os presentes de cada evento na mesma consulta
+        .select('*, presencas(count)')
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(de, ate)
+    )
 
     if (error) {
       console.log(error)

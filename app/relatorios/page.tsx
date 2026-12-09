@@ -51,14 +51,20 @@ export default function Relatorios() {
     // os que criaram e os tipos liberados para o setor (EHS, RH e
     // Garantia da Qualidade). Antes esta tela mostrava só os eventos
     // criados pela própria pessoa.
-    const { data, error } = await supabase
-      .from('eventos')
-      .select('*')
-      .order('data', { ascending: false })
+    // Paginado: o Supabase corta em 1.000 linhas por consulta
+    const { data, error } = await buscarTodos((de, ate) =>
+      supabase
+        .from('eventos')
+        .select('*')
+        .order('data', { ascending: false })
+        .order('id')
+        .range(de, ate)
+    )
 
     if (error) {
       console.log(error)
       alert('Erro ao buscar eventos')
+      setLoading(false)
       return
     }
 

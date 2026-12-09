@@ -50,11 +50,22 @@ export default function GeradorCrachas() {
 
     const reader = new FileReader()
     reader.onload = (evento) => {
-      const texto = evento.target?.result as string
-      
-      const linhas = texto.split('\n')
+      const bytes = evento.target?.result as ArrayBuffer
+
+      // O Excel no Windows salva "CSV (separado por vírgulas)" em
+      // Windows-1252, não em UTF-8. Antes "JOÃO" virava "JO�O" (no papel e
+      // dentro do QR). Tenta UTF-8 e, se não for, lê como Windows-1252.
+      let texto: string
+      try {
+        texto = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+      } catch {
+        texto = new TextDecoder('windows-1252').decode(bytes)
+      }
+      texto = texto.replace(/^\uFEFF/, '')
+
+      const linhas = texto.split(/\r?\n/)
       const separador = linhas[0].includes(';') ? ';' : ','
-      const cabecalho = linhas[0].toLowerCase().split(separador).map(c => c.trim())
+      const cabecalho = dividirLinhaCSV(linhas[0], separador).map(c => c.toLowerCase())
 
       const idxNome = cabecalho.findIndex(c => c.includes('nome'))
       const idxMatricula = cabecalho.findIndex(c => c.includes('matr'))
@@ -71,13 +82,17 @@ export default function GeradorCrachas() {
       for (let i = 1; i < linhas.length; i++) {
         if (!linhas[i].trim()) continue
 
-        const colunas = linhas[i].split(separador).map(c => c.trim().replace(/"/g, ''))
-        
+        const colunas = dividirLinhaCSV(linhas[i], separador)
+
+        // "?? ''": uma linha com menos colunas derrubava a tela inteira
+        const nome = colunas[idxNome] ?? ''
+        if (!nome) continue
+
         crachasLidos.push({
-          nome: colunas[idxNome] || '',
-          matricula: colunas[idxMatricula] || '',
-          setor: idxSetor !== -1 ? colunas[idxSetor] : '',
-          empresa: idxEmpresa !== -1 ? colunas[idxEmpresa] : 'BBA'
+          nome,
+          matricula: colunas[idxMatricula] ?? '',
+          setor: idxSetor !== -1 ? (colunas[idxSetor] ?? '') : '',
+          empresa: idxEmpresa !== -1 ? (colunas[idxEmpresa] || 'BBA') : 'BBA'
         })
       }
 
@@ -85,7 +100,9 @@ export default function GeradorCrachas() {
       alert(`✅ ${crachasLidos.length} funcionários importados com sucesso!`)
     }
 
-    reader.readAsText(file, 'utf-8')
+    reader.readAsArrayBuffer(file)
+    // Permite escolher o mesmo arquivo de novo depois de corrigi-lo
+    e.target.value = ''
   }
 
   return (
@@ -211,9 +228,9 @@ export default function GeradorCrachas() {
 function CartaoCracha({ dados }: { dados: DadosCracha }) {
   // VOLTAMOS PARA O JSON PARA O LEITOR ANTIGO FUNCIONAR
   const jsonStr = JSON.stringify({
-    nome: dados.nome.toUpperCase().trim(),
-    matricula: dados.matricula.trim(),
-    setor: dados.setor.toUpperCase().trim(),
+    nome: (dados.nome || '').toUpperCase().trim(),
+    matricula: (dados.matricula || '').trim(),
+    setor: (dados.setor || '').toUpperCase().trim(),
     empresa: dados.empresa
   })
 
@@ -236,13 +253,42 @@ function CartaoCracha({ dados }: { dados: DadosCracha }) {
   )
 }
 
+// Divide uma linha de CSV respeitando aspas: "Silva; João" fica numa coluna
+// só (antes o separador dentro das aspas quebrava as colunas)
+function dividirLinhaCSV(linha: string, separador: string): string[] {
+  const colunas: string[] = []
+  let atual = ''
+  let entreAspas = false
+
+  for (let i = 0; i < linha.length; i++) {
+    const c = linha[i]
+
+    if (c === '"') {
+      if (entreAspas && linha[i + 1] === '"') {
+        atual += '"'
+        i++
+      } else {
+        entreAspas = !entreAspas
+      }
+    } else if (c === separador && !entreAspas) {
+      colunas.push(atual.trim())
+      atual = ''
+    } else {
+      atual += c
+    }
+  }
+
+  colunas.push(atual.trim())
+  return colunas
+}
+
 // O cartão oficial que vai pro papel na impressora (Versão Etiqueta Compacta 5x6cm)
 function CartaoImpressao({ dados }: { dados: DadosCracha }) {
   // VOLTAMOS PARA O JSON PARA O LEITOR ANTIGO FUNCIONAR
   const jsonStr = JSON.stringify({
-    nome: dados.nome.toUpperCase().trim(),
-    matricula: dados.matricula.trim(),
-    setor: dados.setor.toUpperCase().trim(),
+    nome: (dados.nome || '').toUpperCase().trim(),
+    matricula: (dados.matricula || '').trim(),
+    setor: (dados.setor || '').toUpperCase().trim(),
     empresa: dados.empresa
   })
 

@@ -75,9 +75,14 @@ export default function Dashboard() {
     // Eventos e Relatórios): admin vê tudo; os demais veem os eventos do
     // próprio setor, os que criaram e os tipos liberados para o setor.
     // Antes o dashboard contava só os eventos criados pela própria pessoa.
-    const { data: eventos } = await supabase
-      .from('eventos')
-      .select('*')
+    // Paginado: o Supabase corta em 1.000 linhas por consulta
+    const { data: eventos } = await buscarTodos((de, ate) =>
+      supabase
+        .from('eventos')
+        .select('*')
+        .order('id')
+        .range(de, ate)
+    )
 
     setTotalEventos(eventos?.length || 0)
 
@@ -158,22 +163,31 @@ export default function Dashboard() {
 
     setPresencasHoje(hojeFiltrado.length)
 
-    /* GRÁFICO SEMANAL */
+    /* GRÁFICO: ÚLTIMOS 7 DIAS */
+    // Antes somava todas as presenças da história por dia da semana (a
+    // barra "Seg" era o total de todas as segundas). Agora mostra só os
+    // últimos 7 dias, até hoje, no horário de Brasília.
     const diasSemana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sab']
-    const mapa: any = {}
+    const [anoHoje, mesHoje, diaHoje] = hoje.split('-').map(Number)
+    const ultimos7: string[] = []
 
-    diasSemana.forEach((dia) => {
-      mapa[dia] = 0
-    })
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.UTC(anoHoje, mesHoje - 1, diaHoje - i))
+      ultimos7.push(d.toISOString().slice(0, 10))
+    }
+
+    const contagemPorDia: Record<string, number> = {}
+    ultimos7.forEach((d) => (contagemPorDia[d] = 0))
 
     presencas.forEach((p) => {
-      const dia = diasSemana[diaDaSemanaEmSaoPaulo(p.data_hora)]
-      mapa[dia]++
+      if (!p.data_hora) return
+      const d = dataEmSaoPaulo(p.data_hora)
+      if (d in contagemPorDia) contagemPorDia[d]++
     })
 
-    const grafico = diasSemana.map((dia) => ({
-      dia,
-      total: mapa[dia],
+    const grafico = ultimos7.map((d) => ({
+      dia: `${diasSemana[diaDaSemanaEmSaoPaulo(`${d}T12:00:00Z`)]} ${d.slice(8, 10)}/${d.slice(5, 7)}`,
+      total: contagemPorDia[d],
     }))
 
     setDadosPresencas(grafico)
@@ -323,7 +337,7 @@ export default function Dashboard() {
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
             {/* BARRAS */}
             <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl">
-              <h2 className="text-2xl font-bold mb-6">📈 Presenças na Semana</h2>
+              <h2 className="text-2xl font-bold mb-6">📈 Presenças nos últimos 7 dias</h2>
 
               <div style={{ width: '100%', height: 300 }}>
                 <ResponsiveContainer>

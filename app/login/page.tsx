@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
 import { useRouter } from 'next/navigation'
 import Input from '@/app/components/Input'
@@ -14,8 +14,20 @@ export default function Login() {
   const [carregando, setCarregando] =
     useState(false)
 
+  // Quem já está logado vai direto para o início
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session) router.replace('/')
+    })
+  }, [router])
+
   /* LOGIN EMAIL */
-  async function entrar() {
+  async function entrar(e?: React.FormEvent) {
+    // <form>: o "Ir"/Enter do teclado também envia
+    e?.preventDefault()
+
+    if (carregando) return
+
     if (!email || !senha) {
       alert('Informe e-mail e senha')
       return
@@ -48,8 +60,9 @@ export default function Login() {
       await supabase.auth.signInWithOAuth({
         provider: 'azure',
         options: {
-          redirectTo:
-            'https://treinacheck.vercel.app',
+          // Volta para o mesmo endereço em que a pessoa está (antes era
+          // fixo em produção, mesmo testando em outro endereço)
+          redirectTo: window.location.origin,
         },
       })
 
@@ -116,7 +129,8 @@ export default function Login() {
         </div>
 
         {/* LOGIN EMAIL */}
-        <div
+        <form
+          onSubmit={entrar}
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -126,6 +140,7 @@ export default function Login() {
           <Input
             label="E-mail"
             type="email"
+            autoComplete="email"
             value={email}
             onChange={(e: any) =>
               setEmail(e.target.value)
@@ -135,18 +150,19 @@ export default function Login() {
           <Input
             label="Senha"
             type="password"
+            autoComplete="current-password"
             value={senha}
             onChange={(e: any) =>
               setSenha(e.target.value)
             }
           />
 
-          <Button onClick={entrar}>
+          <Button type="submit" disabled={carregando}>
             {carregando
               ? 'Entrando...'
               : 'Entrar'}
           </Button>
-        </div>
+        </form>
 
         {/* DIVISOR */}
         <div

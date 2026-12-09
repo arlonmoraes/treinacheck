@@ -3,8 +3,32 @@
 import LayoutAdmin from '@/app/components/LayoutAdmin'
 import Protegido from '@/app/components/Protegido'
 import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import { supabase } from '@/app/lib/supabase'
 
 export default function Home() {
+  // Só admin e responsável criam eventos; antes o usuário "comum" via o
+  // atalho, clicava e recebia "acesso negado"
+  const [podeCriar, setPodeCriar] = useState(false)
+
+  useEffect(() => {
+    async function verificarPerfil() {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+
+      const { data: perfil } = await supabase
+        .from('perfis')
+        .select('role')
+        .eq('id', user.id)
+        .single()
+
+      const role = (perfil?.role || '').toLowerCase().trim()
+      setPodeCriar(role === 'admin' || role === 'responsavel')
+    }
+
+    verificarPerfil()
+  }, [])
+
   return (
     <Protegido>
       <LayoutAdmin>
@@ -25,11 +49,13 @@ export default function Home() {
 
               {/* ATALHOS RÁPIDOS */}
               <div className="mt-8 flex flex-wrap gap-4">
-                <Link href="/eventos/novo">
-                  <button className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-2xl font-bold transition-all shadow-lg flex items-center gap-2">
-                    ➕ Criar Novo Evento
-                  </button>
-                </Link>
+                {podeCriar && (
+                  <Link href="/eventos/novo">
+                    <button className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-2xl font-bold transition-all shadow-lg flex items-center gap-2">
+                      ➕ Criar Novo Evento
+                    </button>
+                  </Link>
+                )}
                 <Link href="/eventos">
                   <button className="bg-slate-800 hover:bg-slate-700 text-white px-6 py-3 rounded-2xl font-bold transition-all border border-slate-700 flex items-center gap-2">
                     📅 Ver Eventos

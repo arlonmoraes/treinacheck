@@ -28,6 +28,22 @@ function calcularDistancia(
   return R * c
 }
 
+// Distância máxima (em km) entre o aparelho e o local do evento
+const RAIO_KM = 0.15
+
+// Valor da opção "não sou nenhum destes" na confirmação de nome
+const NAO_SOU_NENHUM = '__nenhum__'
+
+function formatarDataBr(data: string) {
+  if (!data) return ''
+  const [ano, mes, dia] = data.split('-')
+  return `${dia}/${mes}/${ano}`
+}
+
+function formatarHora(hora: string) {
+  return (hora || '--:--').slice(0, 5)
+}
+
 type Evento = {
   id: string
   titulo: string
@@ -177,7 +193,11 @@ export default function RegistrarPresenca() {
       let matriculaParaSalvar: string | null = null
       let nomeParaSalvar = nomeDigitado
 
-      if (correspondentes && correspondentes.length > 1) {
+      // Sempre pede confirmação quando o nome bate com algum funcionário,
+      // mesmo que seja um só. Antes, com um único resultado, a presença ia
+      // direto para essa pessoa: um "Ana" digitado virava "Ana Paula Souza"
+      // e a Ana Paula verdadeira não conseguia mais registrar a dela.
+      if (correspondentes && correspondentes.length > 0) {
         if (!funcionarioIdCorreto) {
           setHomonimos(correspondentes)
           setSalvando(false)
@@ -185,24 +205,23 @@ export default function RegistrarPresenca() {
           return
         }
 
-        const escolhido = correspondentes.find(
-          (f: any) => f.id === funcionarioIdCorreto
-        )
+        if (funcionarioIdCorreto !== NAO_SOU_NENHUM) {
+          const escolhido = correspondentes.find(
+            (f: any) => f.id === funcionarioIdCorreto
+          )
 
-        if (!escolhido) {
-          setSalvando(false)
-          setMensagem('')
-          alert('Selecione um funcionário válido.')
-          return
+          if (!escolhido) {
+            setSalvando(false)
+            setMensagem('')
+            alert('Selecione um funcionário válido.')
+            return
+          }
+
+          idParaSalvar = escolhido.id
+          matriculaParaSalvar = escolhido.matricula
+          nomeParaSalvar = escolhido.nome
         }
-
-        idParaSalvar = escolhido.id
-        matriculaParaSalvar = escolhido.matricula
-        nomeParaSalvar = escolhido.nome
-      } else if (correspondentes && correspondentes.length === 1) {
-        idParaSalvar = correspondentes[0].id
-        matriculaParaSalvar = correspondentes[0].matricula
-        nomeParaSalvar = correspondentes[0].nome
+        // NAO_SOU_NENHUM: registra só com o nome digitado (ex.: terceiro)
       }
 
       // Conclui o registro. "pos" é a localização do aparelho, ou null
@@ -241,7 +260,13 @@ export default function RegistrarPresenca() {
                 eventoAntesDoUpload.longitude
               )
 
-              if (distancia > 0.01) {
+              // O GPS do celular costuma errar de 20 a 50 m em ambiente
+              // fechado; antes o limite era 10 m e recusava quem estava no
+              // local. Aceita até RAIO_KM, com uma folga pela precisão
+              // informada pelo próprio aparelho (no máximo 100 m).
+              const folgaKm = Math.min((pos.coords.accuracy || 0) / 1000, 0.1)
+
+              if (distancia - folgaKm > RAIO_KM) {
                 setSalvando(false)
                 setMensagem('')
                 alert('Você não está no local do evento')
@@ -347,13 +372,21 @@ export default function RegistrarPresenca() {
 
       setMensagem('Validando localização...')
 
-      navigator.geolocation.getCurrentPosition(concluirRegistro, () => {
-        setSalvando(false)
-        setMensagem('')
-        alert(
-          'Este evento exige localização. Permita o acesso à localização e tente novamente.'
-        )
-      })
+      navigator.geolocation.getCurrentPosition(
+        concluirRegistro,
+        (erroGps) => {
+          setSalvando(false)
+          setMensagem('')
+          alert(
+            erroGps.code === erroGps.TIMEOUT
+              ? 'Não foi possível obter a localização a tempo. Vá para perto de uma janela ou área aberta e tente novamente.'
+              : 'Este evento exige localização. Permita o acesso à localização e tente novamente.'
+          )
+        },
+        // Sem tempo limite, alguns aparelhos ficavam presos em
+        // "Validando localização..." para sempre.
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }
+      )
     } catch (erro) {
       console.error('Erro ao validar evento:', erro)
       setSalvando(false)
@@ -407,11 +440,11 @@ export default function RegistrarPresenca() {
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <Info titulo="📅 Data" valor={evento.data} />
+            <Info titulo="📅 Data" valor={formatarDataBr(evento.data)} />
             <Info titulo="👨‍🏫 Responsável" valor={evento.instrutor} />
             <Info
               titulo="🕒 Horário"
-              valor={`${evento.hora_inicio} - ${evento.hora_fim}`}
+              valor={`${formatarHora(evento.hora_inicio)} - ${formatarHora(evento.hora_fim)}`}
             />
             <Info
               titulo="📸 Selfie"
@@ -433,10 +466,12 @@ export default function RegistrarPresenca() {
           />
 
           {/* CAIXA DE SELEÇÃO DE HOMÔNIMOS */}
-          {homonimos.length > 1 && (
+          {homonimos.length > 0 && (
             <div className="bg-orange-500/10 border border-orange-500/50 rounded-2xl p-5 shadow-inner">
               <label className="block mb-3 font-semibold text-orange-400">
-                🔍 Encontramos mais de um resultado para sua busca. Selecione quem é você:
+                {homonimos.length === 1
+                  ? '🔍 Confirme quem é você e toque em "Confirmar presença" de novo:'
+                  : '🔍 Encontramos mais de um resultado para sua busca. Selecione quem é você:'}
               </label>
               <select
                 value={funcionarioIdCorreto}
@@ -449,6 +484,9 @@ export default function RegistrarPresenca() {
                     {h.nome} - {h.setor} (Matrícula: {h.matricula || 'N/A'})
                   </option>
                 ))}
+                <option value={NAO_SOU_NENHUM}>
+                  Não sou nenhum destes (registrar como digitei)
+                </option>
               </select>
             </div>
           )}
