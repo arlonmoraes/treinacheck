@@ -5,7 +5,8 @@
  *
  * Lista do cadastro usado no check-in (a pessoa só consegue se registrar
  * se estiver aqui). Admin e responsável consultam e abrem o histórico;
- * só o admin cadastra e edita (o banco também confere isso).
+ * cadastram e editam o admin e os responsáveis do RH (o banco também
+ * confere isso, em pode_editar_funcionarios).
  *
  * "Treinado" = pode criar eventos. Marcar ou desmarcar muda o papel de
  * quem já entra no app (comum <-> responsável); quem ainda não entrou
@@ -66,7 +67,7 @@ function semAcento(texto: string) {
 export default function Funcionarios() {
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([])
   const [loading, setLoading] = useState(true)
-  const [eAdmin, setEAdmin] = useState(false)
+  const [podeEditar, setPodeEditar] = useState(false)
 
   const [busca, setBusca] = useState('')
   const [filtroTreinado, setFiltroTreinado] = useState('')
@@ -84,11 +85,17 @@ export default function Funcionarios() {
     if (user) {
       const { data: perfil } = await supabase
         .from('perfis')
-        .select('role')
+        .select('role, setor')
         .eq('id', user.id)
         .single()
 
-      setEAdmin((perfil?.role || '').toLowerCase().trim() === 'admin')
+      // Mesma regra do banco: admin, ou responsável do RH
+      const papel = (perfil?.role || '').toLowerCase().trim()
+      const setor = (perfil?.setor || '').toUpperCase().trim()
+      setPodeEditar(
+        papel === 'admin' ||
+          (papel === 'responsavel' && ['RH', 'RECURSOS HUMANOS'].includes(setor))
+      )
     }
 
     const { data, error } = await buscarTodos<Funcionario>((de, ate) =>
@@ -211,7 +218,7 @@ export default function Funcionarios() {
       if (error.code === '23505') {
         alert('Já existe um funcionário com esse nome.')
       } else if (error.code === '42501' || error.code === 'PGRST116') {
-        alert('Só o administrador pode cadastrar ou editar funcionários.')
+        alert('Só o administrador e o RH podem cadastrar ou editar funcionários.')
       } else {
         alert('Erro ao salvar o funcionário.')
       }
@@ -240,7 +247,7 @@ export default function Funcionarios() {
               </p>
             </div>
 
-            {eAdmin && !form && (
+            {podeEditar && !form && (
               <button
                 onClick={novo}
                 className="ml-auto bg-blue-600 hover:bg-blue-700 px-5 py-3 rounded-2xl font-semibold text-white"
@@ -250,8 +257,8 @@ export default function Funcionarios() {
             )}
           </div>
 
-          {/* FORMULÁRIO (só admin) */}
-          {eAdmin && form && (
+          {/* FORMULÁRIO (admin e RH) */}
+          {podeEditar && form && (
             <form
               onSubmit={salvar}
               className="bg-slate-900 border border-blue-800 rounded-2xl p-6 space-y-4"
@@ -413,7 +420,7 @@ export default function Funcionarios() {
                       >
                         📋 Histórico
                       </Link>
-                      {eAdmin && (
+                      {podeEditar && (
                         <button onClick={() => editar(f)} className="text-amber-400 hover:text-amber-300">
                           ✏️ Editar
                         </button>
