@@ -2,8 +2,10 @@
 
 import LayoutAdmin from '@/app/components/LayoutAdmin'
 import Protegido from '@/app/components/Protegido'
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
+import { supabase } from '@/app/lib/supabase'
+import { buscarTodos } from '@/app/lib/paginacao'
 
 type DadosCracha = {
   nome: string
@@ -13,7 +15,58 @@ type DadosCracha = {
 }
 
 export default function GeradorCrachas() {
-  const [modo, setModo] = useState<'individual' | 'lote'>('individual')
+  const [modo, setModo] = useState<'individual' | 'lote' | 'cadastro'>('individual')
+
+  // Estados - Do cadastro (todos os funcionários já no sistema)
+  const [cadastro, setCadastro] = useState<DadosCracha[] | null>(null)
+  const [carregandoCadastro, setCarregandoCadastro] = useState(false)
+  const [setorFiltro, setSetorFiltro] = useState('')
+  const [buscaCadastro, setBuscaCadastro] = useState('')
+
+  useEffect(() => {
+    if (modo !== 'cadastro' || cadastro || carregandoCadastro) return
+
+    async function carregarCadastro() {
+      setCarregandoCadastro(true)
+      const { data, error } = await buscarTodos<DadosCracha>((de, ate) =>
+        supabase
+          .from('funcionarios')
+          .select('nome, matricula, setor, empresa')
+          .order('nome')
+          .range(de, ate)
+      )
+      setCarregandoCadastro(false)
+
+      if (error) {
+        alert('Não foi possível carregar o cadastro de funcionários.')
+        return
+      }
+
+      setCadastro(
+        (data ?? []).map(f => ({
+          nome: f.nome || '',
+          matricula: f.matricula || '',
+          setor: f.setor || '',
+          empresa: f.empresa || 'BBA'
+        }))
+      )
+    }
+
+    carregarCadastro()
+  }, [modo, cadastro, carregandoCadastro])
+
+  const setoresCadastro = useMemo(
+    () => Array.from(new Set((cadastro ?? []).map(f => f.setor).filter(Boolean))).sort(),
+    [cadastro]
+  )
+
+  const cadastroFiltrado = useMemo(() => {
+    const termo = semAcento(buscaCadastro.trim())
+    return (cadastro ?? []).filter(f =>
+      (!setorFiltro || f.setor === setorFiltro) &&
+      (!termo || semAcento(f.nome).includes(termo) || f.matricula.includes(termo))
+    )
+  }, [cadastro, setorFiltro, buscaCadastro])
   
   // Estados - Individual
   const [nome, setNome] = useState('')
@@ -127,6 +180,12 @@ export default function GeradorCrachas() {
             >
               📄 Em Lote (Planilha)
             </button>
+            <button 
+              onClick={() => setModo('cadastro')}
+              className={`px-6 py-2 rounded-xl font-bold transition-all ${modo === 'cadastro' ? 'bg-blue-600 text-white shadow-lg' : 'text-slate-400 hover:text-white hover:bg-slate-800'}`}
+            >
+              👷 Todos do cadastro
+            </button>
           </div>
 
           {modo === 'individual' ? (
@@ -170,6 +229,71 @@ export default function GeradorCrachas() {
                 <CartaoCracha dados={{ nome, matricula, setor, empresa }} />
               </div>
             </div>
+          ) : modo === 'cadastro' ? (
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
+              <div>
+                <h2 className="text-xl font-bold text-white">👷 QR Codes de todos os funcionários cadastrados</h2>
+                <p className="text-slate-400 mt-1">
+                  Os QR Codes são gerados a partir do cadastro de funcionários. Filtre por setor se quiser imprimir por partes; para salvar em PDF, escolha &quot;Salvar como PDF&quot; na janela de impressão.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <select value={setorFiltro} onChange={(e) => setSetorFiltro(e.target.value)} className="w-full bg-slate-800 border border-slate-700 rounded-2xl p-4 outline-none text-white focus:border-blue-500 transition-all">
+                  <option value="">Todos os setores</option>
+                  {setoresCadastro.map(s => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+                <input type="text" value={buscaCadastro} onChange={(e) => setBuscaCadastro(e.target.value)} placeholder="Buscar por nome ou matrícula" className="w-full bg-slate-800 border border-slate-700 rounded-2xl p-4 outline-none text-white focus:border-blue-500 transition-all"/>
+              </div>
+
+              {carregandoCadastro || !cadastro ? (
+                <p className="text-slate-400">Carregando cadastro...</p>
+              ) : (
+                <>
+                  <div className="bg-slate-800 rounded-2xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4 border border-slate-700">
+                    <div className="text-center sm:text-left">
+                      <h4 className="text-xl font-bold text-white">{cadastroFiltrado.length} de {cadastro.length} funcionários</h4>
+                      <p className="text-slate-400 mt-1">
+                        {cadastroFiltrado.filter(f => !f.matricula).length > 0
+                          ? `${cadastroFiltrado.filter(f => !f.matricula).length} sem matrícula: o QR funciona pelo nome.`
+                          : 'Todos com matrícula.'}
+                      </p>
+                    </div>
+                    <button onClick={imprimir} disabled={cadastroFiltrado.length === 0} className="w-full sm:w-auto bg-blue-600 disabled:bg-slate-700 hover:bg-blue-700 text-white font-bold py-4 px-8 rounded-2xl transition-all shadow-lg">
+                      🖨️ Imprimir / PDF
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-2xl border border-slate-800">
+                    <table className="w-full text-sm text-left text-slate-300">
+                      <thead className="bg-slate-800 text-slate-400">
+                        <tr>
+                          <th className="p-3">Nome</th>
+                          <th className="p-3">Matrícula</th>
+                          <th className="p-3">Setor</th>
+                          <th className="p-3">Empresa</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cadastroFiltrado.slice(0, 100).map((f, i) => (
+                          <tr key={i} className="border-t border-slate-800">
+                            <td className="p-3 text-white">{f.nome}</td>
+                            <td className="p-3">{f.matricula || '—'}</td>
+                            <td className="p-3">{f.setor}</td>
+                            <td className="p-3">{f.empresa}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {cadastroFiltrado.length > 100 && (
+                      <p className="p-3 text-slate-500 text-sm">Mostrando 100 na tela; a impressão inclui todos os {cadastroFiltrado.length}.</p>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           ) : (
             <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
               <div className="border-2 border-dashed border-slate-700 rounded-3xl p-8 sm:p-12 flex flex-col items-center justify-center text-center">
@@ -210,6 +334,10 @@ export default function GeradorCrachas() {
           <div className="flex flex-wrap gap-4 p-4 justify-center">
             {modo === 'individual' ? (
               <CartaoImpressao dados={{ nome, matricula, setor, empresa }} />
+            ) : modo === 'cadastro' ? (
+              cadastroFiltrado.map((func, index) => (
+                <CartaoImpressao key={index} dados={func} />
+              ))
             ) : (
               listaLote.map((func, index) => (
                 <CartaoImpressao key={index} dados={func} />
@@ -223,6 +351,10 @@ export default function GeradorCrachas() {
 }
 
 /* COMPONENTES SECUNDÁRIOS PARA MANTER O CÓDIGO LIMPO */
+
+function semAcento(texto: string) {
+  return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+}
 
 // O cartão visual da tela escura (Pré-visualização)
 function CartaoCracha({ dados }: { dados: DadosCracha }) {
