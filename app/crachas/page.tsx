@@ -21,6 +21,7 @@ export default function GeradorCrachas() {
   const [cadastro, setCadastro] = useState<DadosCracha[] | null>(null)
   const [carregandoCadastro, setCarregandoCadastro] = useState(false)
   const [setorFiltro, setSetorFiltro] = useState('')
+  const [empresaFiltro, setEmpresaFiltro] = useState('')
   const [buscaCadastro, setBuscaCadastro] = useState('')
 
   useEffect(() => {
@@ -60,13 +61,24 @@ export default function GeradorCrachas() {
     [cadastro]
   )
 
+  // Quantos por empresa, para o controle (ex.: BBA 250, BEC 40)
+  const empresasCadastro = useMemo(() => {
+    const contagem = new Map<string, number>()
+    for (const f of cadastro ?? []) {
+      contagem.set(f.empresa, (contagem.get(f.empresa) ?? 0) + 1)
+    }
+    return Array.from(contagem.entries()).sort((a, b) => a[0].localeCompare(b[0]))
+  }, [cadastro])
+
+  // Ordenado por empresa e depois por nome: a impressão sai separada
   const cadastroFiltrado = useMemo(() => {
     const termo = semAcento(buscaCadastro.trim())
     return (cadastro ?? []).filter(f =>
+      (!empresaFiltro || f.empresa === empresaFiltro) &&
       (!setorFiltro || f.setor === setorFiltro) &&
       (!termo || semAcento(f.nome).includes(termo) || f.matricula.includes(termo))
-    )
-  }, [cadastro, setorFiltro, buscaCadastro])
+    ).sort((a, b) => a.empresa.localeCompare(b.empresa) || a.nome.localeCompare(b.nome))
+  }, [cadastro, empresaFiltro, setorFiltro, buscaCadastro])
   
   // Estados - Individual
   const [nome, setNome] = useState('')
@@ -238,6 +250,19 @@ export default function GeradorCrachas() {
                 </p>
               </div>
 
+              {cadastro && (
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => setEmpresaFiltro('')} className={`px-4 py-2 rounded-xl font-bold text-sm transition-all ${empresaFiltro === '' ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>
+                    Todas · {cadastro.length}
+                  </button>
+                  {empresasCadastro.map(([emp, qtd]) => (
+                    <button key={emp} onClick={() => setEmpresaFiltro(emp)} className={`px-4 py-2 rounded-xl font-bold text-sm transition-all ${empresaFiltro === emp ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>
+                      {emp} · {qtd}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <select value={setorFiltro} onChange={(e) => setSetorFiltro(e.target.value)} className="w-full bg-slate-800 border border-slate-700 rounded-2xl p-4 outline-none text-white focus:border-blue-500 transition-all">
                   <option value="">Todos os setores</option>
@@ -336,7 +361,14 @@ export default function GeradorCrachas() {
               <CartaoImpressao dados={{ nome, matricula, setor, empresa }} />
             ) : modo === 'cadastro' ? (
               cadastroFiltrado.map((func, index) => (
-                <CartaoImpressao key={index} dados={func} />
+                <div key={index} className="contents">
+                  {(index === 0 || cadastroFiltrado[index - 1].empresa !== func.empresa) && (
+                    <h2 className={`w-full text-lg font-bold border-b border-black pb-1 ${index > 0 ? 'break-before-page' : ''}`}>
+                      {func.empresa} · {cadastroFiltrado.filter(f => f.empresa === func.empresa).length} funcionários
+                    </h2>
+                  )}
+                  <CartaoImpressao dados={func} />
+                </div>
               ))
             ) : (
               listaLote.map((func, index) => (
