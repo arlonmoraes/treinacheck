@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/app/lib/supabase'
+import { eAdminOuRH } from '@/app/lib/papeis'
 import { useState, useEffect } from 'react'
 
 export default function LayoutAdmin({
@@ -14,7 +15,7 @@ export default function LayoutAdmin({
   
   const [menuAberto, setMenuAberto] = useState(false)
   const [podeCriarEvento, setPodeCriarEvento] = useState(false)
-  const [isAdmin, setIsAdmin] = useState(false) // 🛡️ Controle de acesso visual
+  const [podeCrachas, setPodeCrachas] = useState(false)
 
   useEffect(() => {
     async function verificarPerfil() {
@@ -23,16 +24,14 @@ export default function LayoutAdmin({
       if (user) {
         const { data: perfil } = await supabase
           .from('perfis')
-          .select('role')
+          .select('role, setor')
           .eq('id', user.id)
           .single()
 
+        setPodeCrachas(eAdminOuRH(perfil?.role, perfil?.setor))
+
         // Normaliza como as outras telas ("Admin", "admin " etc.)
         const role = (perfil?.role || '').toLowerCase().trim()
-
-        if (role === 'admin') {
-          setIsAdmin(true)
-        }
 
         if (role === 'admin' || role === 'responsavel') {
           setPodeCriarEvento(true)
@@ -122,7 +121,7 @@ export default function LayoutAdmin({
             </Link>
           )}
 
-          {isAdmin && (
+          {podeCrachas && (
             <Link href="/crachas" className={menuItem} onClick={fecharMenu}>
               🪪 Gerar Crachás
             </Link>

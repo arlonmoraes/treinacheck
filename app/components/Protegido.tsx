@@ -4,15 +4,18 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { eAdminOuRH } from '@/app/lib/papeis'
 
 type Props = {
   children: React.ReactNode
   // Papéis que podem abrir a tela (ex.: ['admin', 'responsavel']).
   // Sem isto, basta estar logado.
   papeis?: string[]
+  // Libera também o responsável do setor RH (ex.: crachás)
+  permitirRH?: boolean
 }
 
-export default function Protegido({ children, papeis }: Props) {
+export default function Protegido({ children, papeis, permitirRH }: Props) {
   const router = useRouter()
   const [carregando, setCarregando] = useState(true)
   const [semPermissao, setSemPermissao] = useState(false)
@@ -32,13 +35,14 @@ export default function Protegido({ children, papeis }: Props) {
     if (papeis && papeis.length > 0) {
       const { data: perfil } = await supabase
         .from('perfis')
-        .select('role')
+        .select('role, setor')
         .eq('id', data.session.user.id)
         .single()
 
       const role = (perfil?.role || '').toLowerCase().trim()
+      const liberadoRH = permitirRH && eAdminOuRH(perfil?.role, perfil?.setor)
 
-      if (!papeis.includes(role)) {
+      if (!papeis.includes(role) && !liberadoRH) {
         setSemPermissao(true)
       }
     }

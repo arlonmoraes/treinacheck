@@ -19,6 +19,7 @@ import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/app/lib/supabase'
 import { buscarTodos } from '@/app/lib/paginacao'
+import { eAdminOuRH } from '@/app/lib/papeis'
 
 type Funcionario = {
   id: string
@@ -90,12 +91,7 @@ export default function Funcionarios() {
         .single()
 
       // Mesma regra do banco: admin, ou responsável do RH
-      const papel = (perfil?.role || '').toLowerCase().trim()
-      const setor = (perfil?.setor || '').toUpperCase().trim()
-      setPodeEditar(
-        papel === 'admin' ||
-          (papel === 'responsavel' && ['RH', 'RECURSOS HUMANOS'].includes(setor))
-      )
+      setPodeEditar(eAdminOuRH(perfil?.role, perfil?.setor))
     }
 
     const { data, error } = await buscarTodos<Funcionario>((de, ate) =>
